@@ -2,7 +2,11 @@
  * Client renderer — bougies live via IPC Electron (évite CORS).
  */
 
-import { isDemoMarketProvider, normalizeMarketProvider } from './marketFeedMode.js';
+import {
+  isDemoMarketProvider,
+  isOfflineMarketProvider,
+  normalizeMarketProvider,
+} from './marketFeedMode.js';
 
 export async function fetchLiveCandlesFromMain({ provider, apiKey, symbol, timeframe }) {
   if (typeof window === 'undefined' || !window.nexaTrader?.market?.fetchCandles) {
@@ -40,6 +44,13 @@ export function resolveMarketFeedLabel(settings, importedSeries) {
     };
   }
   const provider = normalizeMarketProvider(settings?.market_provider);
+  if (isOfflineMarketProvider(provider)) {
+    return {
+      tone: 'sky',
+      short: 'Manuel',
+      title: 'Sans flux live — importez un CSV ou JSON (OHLC) pour analyser et simuler',
+    };
+  }
   if (isDemoMarketProvider(provider)) {
     return {
       tone: 'sky',

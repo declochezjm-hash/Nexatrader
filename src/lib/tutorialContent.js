@@ -12,7 +12,7 @@ export const TUTORIAL_STEPS = [
     accent: 'emerald',
     tags: ['Desktop', 'SQLite', 'WGF'],
     body: [
-      'NexaTrader est votre laboratoire We Get Funded : programmes 1 Step / 2 Step / Funded, PropGuard Ultra, journal d’audit et exports de dossier.',
+      'NexaTrader est votre laboratoire We Get Funded : profil Standard (CSV, analyse, simulation sans IA ni live), programmes 1 Step / 2 Step / Funded, PropGuard Ultra, journal d’audit.',
       'Lancez toujours la fenêtre « NexaTrader — Desktop » (npm run dev) — seule elle expose SQLite, IPC marché et calendrier Finnhub.',
       'Barre supérieure : actifs, timeframes, Focus (Guardian), Hub WGF, Analytics, Paramètres.',
     ],
@@ -116,7 +116,7 @@ export const TUTORIAL_STEPS = [
     body: [
       'Paramètres → « J’ai acheté WGF » : wizard capital, programme, PropGuard strict.',
       'Challenge social local (case à cocher) : records personnels, meilleur jour vs historique — sans réseau.',
-      'Onboarding initial : profil Prêt à trader vs Personnalisé — complétez la checklist Paramétrage du tutoriel.',
+      'Onboarding initial : Standard (CSV, sans IA ni live), Challenge WGF, ou Personnalisé — Hub WGF pour le tutoriel.',
     ],
   },
   {
@@ -279,7 +279,7 @@ export const PARAMETRES_A_COMPLETER = [
     id: 'market',
     title: 'Données marché & calendrier',
     done: (ctx) => ctx.marketOk,
-    help: 'Twelve Data démo/live ou Finnhub (clé gratuite) pour flux + calendrier économique réel.',
+    help: 'Manuel (import CSV), démo Twelve Data, ou live Finnhub / Twelve Data (clé gratuite).',
   },
   {
     id: 'gemini',

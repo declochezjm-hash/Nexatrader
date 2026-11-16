@@ -11,6 +11,7 @@ import { fetchLiveCandlesFromMain, resolveMarketFeedLabel } from '../lib/marketD
 import {
   isDemoMarketProvider,
   isLiveMarketProvider,
+  isOfflineMarketProvider,
   normalizeMarketProvider,
 } from '../lib/marketFeedMode.js';
 import { createChartBridge } from '../lib/chartBridge.js';
@@ -593,7 +594,8 @@ export default memo(function ChartContainer() {
       importedSeries?.candles?.length > 0 && importedSeries.symbol === symbol;
     const provider = normalizeMarketProvider(settings?.market_provider);
     const useLive = !useImport && isLiveMarketProvider(provider);
-    const useDemo = !useImport && isDemoMarketProvider(provider);
+    const useOffline = !useImport && isOfflineMarketProvider(provider);
+    const useDemo = !useImport && !useOffline && isDemoMarketProvider(provider);
 
     async function loadSeries() {
       tickRef.current = 0;
@@ -604,6 +606,16 @@ export default memo(function ChartContainer() {
         if (!cancelled) {
           applyCandlesToChart(importedSeries.candles);
           setFeedHint('');
+          setFeedVersion((v) => v + 1);
+        }
+        return;
+      }
+
+      if (useOffline) {
+        feedRuntimeRef.current = { mode: 'offline' };
+        if (!cancelled) {
+          applyCandlesToChart([]);
+          setFeedHint('Mode manuel — importez un CSV ou JSON (time, open, high, low, close).');
           setFeedVersion((v) => v + 1);
         }
         return;
@@ -678,7 +690,7 @@ export default memo(function ChartContainer() {
     if (feedPaused || replayActive) return undefined;
 
     const rt = feedRuntimeRef.current;
-    if (rt.mode === 'import') return undefined;
+    if (rt.mode === 'import' || rt.mode === 'offline') return undefined;
 
     let cancelled = false;
     let pollInterval = null;
@@ -758,6 +770,7 @@ export default memo(function ChartContainer() {
 
   const feedIsStatic =
     importedSeries?.candles?.length > 0 && importedSeries.symbol === symbol;
+  const feedIsOffline = isOfflineMarketProvider(settings?.market_provider) && !feedIsStatic;
 
   const pauseDirect = () => {
     setFeedPaused(true);
@@ -881,6 +894,8 @@ export default memo(function ChartContainer() {
       },
       clearTradeReviewOverlay,
       applyTradeFocusOnChart,
+      openImport: () => fileInputRef.current?.click(),
+      downloadSample: () => downloadSampleCsv(),
     });
     return () => registerChartControls(null);
   }, [
@@ -1082,7 +1097,11 @@ export default memo(function ChartContainer() {
           <button
             type="button"
             title="Importer CSV ou JSON (OHLC)"
-            className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-slate-300 hover:border-slate-500"
+            className={`rounded border px-2 py-0.5 ${
+              feedIsOffline
+                ? 'border-sky-500/50 bg-sky-600/25 font-medium text-sky-100 hover:border-sky-400'
+                : 'border-slate-700 bg-slate-900 text-slate-300 hover:border-slate-500'
+            }`}
             onClick={() => fileInputRef.current?.click()}
           >
             Importer
@@ -1167,7 +1186,7 @@ export default memo(function ChartContainer() {
           >
             Vue longue
           </button>
-          {!feedIsStatic && !feedPaused && (
+          {!feedIsOffline && !feedIsStatic && !feedPaused && (
             <button
               type="button"
               title="Figer le flux pour zoomer et simuler sur l’historique"
@@ -1177,7 +1196,7 @@ export default memo(function ChartContainer() {
               Pause direct
             </button>
           )}
-          {!feedIsStatic && feedPaused && (
+          {!feedIsOffline && !feedIsStatic && feedPaused && (
             <button
               type="button"
               title="Relancer mises à jour et suivi de la dernière bougie"
@@ -1190,7 +1209,7 @@ export default memo(function ChartContainer() {
           <button
             type="button"
             title="Défilement auto sur la dernière bougie (flux actif)"
-            disabled={feedPaused || feedIsStatic}
+            disabled={feedPaused || feedIsStatic || feedIsOffline}
             className={`rounded border px-2 py-0.5 disabled:opacity-35 ${
               followLive && !feedPaused
                 ? 'border-sky-500/50 bg-sky-500/15 text-sky-300'
@@ -1259,6 +1278,39 @@ export default memo(function ChartContainer() {
         }}
         style={{ touchAction: 'none' }}
       >
+        {feedIsOffline && !feedIsStatic && !dragOver && (
+          <div className="absolute inset-0 z-[3] flex items-center justify-center bg-slate-950/75 p-6 backdrop-blur-[2px]">
+            <div className="pointer-events-auto max-w-lg rounded-2xl border border-sky-500/30 bg-slate-900/95 px-6 py-6 text-center shadow-2xl">
+              <p className="text-base font-semibold text-sky-100">Profil Standard — chargez vos données</p>
+              <p className="mt-2 text-xs leading-relaxed text-slate-300">
+                Pas de flux réseau. Fichier <strong className="text-slate-100">CSV ou JSON</strong>{' '}
+                avec colonnes{' '}
+                <code className="rounded bg-slate-800 px-1 text-sky-200">time, open, high, low, close</code>
+                . Vous pouvez aussi glisser-déposer sur le graphique.
+              </p>
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white hover:bg-sky-500"
+                >
+                  Importer un fichier
+                </button>
+                <button
+                  type="button"
+                  onClick={() => downloadSampleCsv()}
+                  className="rounded-lg border border-slate-600 px-4 py-2 text-sm text-slate-200 hover:border-slate-400"
+                >
+                  Télécharger modèle CSV
+                </button>
+              </div>
+              <p className="mt-3 text-[11px] text-slate-500">
+                Besoin de bougies automatiques ? Barre du haut → guide → « Activer flux démo » ou
+                Paramètres → Twelve Data démo.
+              </p>
+            </div>
+          </div>
+        )}
         {dragOver && (
           <div className="pointer-events-none absolute inset-0 z-[3] flex items-center justify-center border-2 border-dashed border-sky-400/60 bg-sky-500/10 text-sm text-sky-200">
             Déposez un CSV ou JSON OHLC

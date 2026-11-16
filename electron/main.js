@@ -1,4 +1,5 @@
-import { app, BrowserWindow, ipcMain, nativeTheme, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell } from 'electron';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadDotEnv } from './loadEnv.js';
@@ -51,6 +52,7 @@ function wrapDbHandler(handler) {
       if (!isDatabaseReady()) {
         return dbUnavailableResponse();
       }
+      ensureDatabaseSchema();
       const data = await handler(...args);
       return { ok: true, data };
     } catch (error) {
@@ -67,8 +69,23 @@ function registerDatabaseIpc() {
   ipcMain.handle(
     'db:status',
     wrapDbHandler(async () => {
-      ensureDatabaseSchema();
       return getDatabaseStatus();
+    }),
+  );
+
+  ipcMain.handle(
+    'db:ensureSchema',
+    wrapDbHandler(async () => {
+      const database = getDatabase();
+      const cols = database
+        .prepare(`SELECT name FROM pragma_table_info('app_settings') ORDER BY name`)
+        .all()
+        .map((r) => r.name);
+      return {
+        ready: true,
+        appSettingsColumns: cols,
+        hasOnboardingProfile: cols.includes('onboarding_profile'),
+      };
     }),
   );
 
@@ -116,6 +133,44 @@ function registerDatabaseIpc() {
     'db:atomicCloseTrade',
     wrapDbHandler(async (_event, payload) => atomicCloseTradeWithPattern(payload ?? {})),
   );
+}
+
+function registerExportIpc() {
+  ipcMain.handle('export:htmlToPdf', async (_event, { html, defaultPath }) => {
+    if (typeof html !== 'string' || html.length === 0) {
+      return { ok: false, error: 'Contenu HTML vide.' };
+    }
+    const { canceled, filePath } = await dialog.showSaveDialog({
+      title: 'Enregistrer le dossier WGF en PDF',
+      defaultPath: typeof defaultPath === 'string' ? defaultPath : 'nexatrader-wgf.pdf',
+      filters: [{ name: 'PDF', extensions: ['pdf'] }],
+    });
+    if (canceled || !filePath) {
+      return { ok: false, code: 'CANCELLED' };
+    }
+
+    const win = new BrowserWindow({
+      show: false,
+      webPreferences: { sandbox: true },
+    });
+    try {
+      const dataUrl = `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
+      await win.loadURL(dataUrl);
+      const pdf = await win.webContents.printToPDF({
+        printBackground: true,
+        marginsType: 1,
+      });
+      fs.writeFileSync(filePath, pdf);
+      return { ok: true, path: filePath };
+    } catch (error) {
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : String(error),
+      };
+    } finally {
+      win.destroy();
+    }
+  });
 }
 
 function registerAppIpc() {
@@ -284,6 +339,7 @@ app.whenReady().then(() => {
   }
 
   registerDatabaseIpc();
+  registerExportIpc();
   registerAppIpc();
   registerAuthIpc();
   registerAiIpc();

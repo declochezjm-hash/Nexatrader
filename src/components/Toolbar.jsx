@@ -1,4 +1,4 @@
-import { Activity, BookOpen, Database, Settings2, Shield } from 'lucide-react';
+import { Activity, BookOpen, Database, Home, Settings2, Shield } from 'lucide-react';
 import { useTrading } from '../context/TradingContext.jsx';
 
 const SYMBOLS = ['XAUUSD', 'NAS100'];
@@ -77,16 +77,32 @@ export default function Toolbar() {
     analyticsOpen,
     setAnalyticsOpen,
     setTutorialOpen,
+    setHomeOpen,
     updateSettings,
     guardianMode,
   } = useTrading();
 
   return (
     <header className="flex h-11 shrink-0 items-center gap-2 border-b border-slate-800/90 bg-slate-950/95 px-2 sm:gap-3 sm:px-3">
-      <div className="flex items-center gap-2 pr-3">
+      <button
+        type="button"
+        onClick={() => setHomeOpen(true)}
+        className="flex items-center gap-2 rounded-lg pr-2 text-left hover:bg-slate-900/80"
+        title="Page d’accueil — profils et accompagnement"
+      >
         <Activity className="h-5 w-5 text-emerald-400" aria-hidden />
         <span className="text-sm font-semibold tracking-tight text-slate-100">NexaTrader</span>
-      </div>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => setHomeOpen(true)}
+        className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 px-2.5 py-1.5 text-xs font-medium text-sky-100 hover:border-sky-400/60"
+        title="Profils Standard, Challenge WGF, Personnalisé"
+      >
+        <Home className="h-3.5 w-3.5" />
+        Accueil
+      </button>
 
       <div className="flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-900/80 p-0.5">
         {SYMBOLS.map((s) => (
@@ -122,7 +138,7 @@ export default function Toolbar() {
         ))}
       </div>
 
-      <div className="ml-auto flex items-center gap-4">
+      <div className="ml-auto flex max-w-[min(100%,52rem)] shrink items-center gap-2 overflow-x-auto overflow-y-hidden py-0.5 sm:gap-4 [scrollbar-width:thin]">
         <CapitalGauge challenge={challenge} />
 
         <div className="flex items-center gap-3 text-[11px] text-slate-400">

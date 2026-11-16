@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import OnboardingWizard from './components/OnboardingWizard.jsx';
 import Toolbar from './components/Toolbar.jsx';
 import PropDashboard from './components/PropDashboard.jsx';
@@ -5,25 +6,39 @@ import DrawingToolbar from './components/DrawingToolbar.jsx';
 import ChartContainer from './components/ChartContainer.jsx';
 import TradeJournal from './components/TradeJournal.jsx';
 import ResizableWorkspace from './components/ResizableWorkspace.jsx';
-import Analytics from './components/Analytics.jsx';
 import SettingsModal from './components/SettingsModal.jsx';
-import TutorialPanel from './components/TutorialPanel.jsx';
 import PreTradeChecklistModal from './components/PreTradeChecklistModal.jsx';
 import ProactiveAlerts from './components/ProactiveAlerts.jsx';
 import WgfPurchasedWizard from './components/WgfPurchasedWizard.jsx';
 import AiCoachPanel from './components/AiCoachPanel.jsx';
 import { TradingProvider, useTrading } from './context/TradingContext.jsx';
+import { HOME_LANDING_STORAGE_KEY } from './lib/onboardingProfiles.js';
+import ProfileGuideStrip from './components/ProfileGuideStrip.jsx';
+
+const Analytics = lazy(() => import('./components/Analytics.jsx'));
+const TutorialPanel = lazy(() => import('./components/TutorialPanel.jsx'));
+
+function PanelFallback() {
+  return (
+    <div className="flex h-full min-h-[4rem] items-center justify-center text-[11px] text-slate-500">
+      Chargement…
+    </div>
+  );
+}
 
 function MainShell() {
   const {
     booting,
     bootError,
     showOnboarding,
+    homeOpen,
+    setHomeOpen,
     showWgfPurchasedWizard,
     setShowWgfPurchasedWizard,
     completeWgfPurchasedWizard,
     guardianMode,
     completeOnboarding,
+    applyWorkspaceProfile,
     analyticsOpen,
     setAnalyticsOpen,
   } = useTrading();
@@ -34,6 +49,10 @@ function MainShell() {
         Chargement de NexaTrader…
       </div>
     );
+  }
+
+  if (showOnboarding) {
+    return <OnboardingWizard onComplete={completeOnboarding} />;
   }
 
   if (bootError) {
@@ -54,7 +73,20 @@ function MainShell() {
 
   return (
     <>
-      {showOnboarding && <OnboardingWizard onComplete={completeOnboarding} />}
+      {homeOpen && (
+        <OnboardingWizard
+          dismissible
+          onApplyProfile={(id) => applyWorkspaceProfile(id)}
+          onClose={() => {
+            try {
+              localStorage.setItem(HOME_LANDING_STORAGE_KEY, '1');
+            } catch {
+              /* ignore */
+            }
+            setHomeOpen(false);
+          }}
+        />
+      )}
       {showWgfPurchasedWizard ? (
         <WgfPurchasedWizard
           onComplete={(p) => void completeWgfPurchasedWizard(p)}
@@ -67,6 +99,7 @@ function MainShell() {
         }`}
       >
         <Toolbar />
+        <ProfileGuideStrip />
         <div className="flex min-h-0 flex-1">
           <DrawingToolbar />
           <ResizableWorkspace
@@ -74,7 +107,9 @@ function MainShell() {
             sidebar={<PropDashboard />}
             bottom={
               analyticsOpen ? (
-                <Analytics onClose={() => setAnalyticsOpen(false)} />
+                <Suspense fallback={<PanelFallback />}>
+                  <Analytics onClose={() => setAnalyticsOpen(false)} />
+                </Suspense>
               ) : (
                 <TradeJournal />
               )
@@ -83,7 +118,9 @@ function MainShell() {
         </div>
       </div>
       <SettingsModal />
-      <TutorialPanel />
+      <Suspense fallback={null}>
+        <TutorialPanel />
+      </Suspense>
       <ProactiveAlerts />
       <AiCoachPanel />
       <PreTradeChecklistModal />

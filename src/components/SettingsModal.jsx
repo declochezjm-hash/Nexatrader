@@ -19,16 +19,33 @@ import WgfProgramPanel from './WgfProgramPanel.jsx';
 import {
   isDemoMarketProvider,
   isLiveMarketProvider,
+  isOfflineMarketProvider,
   normalizeMarketProvider,
 } from '../lib/marketFeedMode.js';
+import {
+  getOnboardingProfile,
+  resolveWorkspaceProfileId,
+} from '../lib/onboardingProfiles.js';
 
 const MARKET_PROVIDERS = [
+  {
+    id: 'offline',
+    label: 'Manuel — import CSV / JSON (sans live, sans IA marché)',
+  },
   {
     id: 'twelve_data_demo',
     label: 'Twelve Data — démo (sans clé, flux réaliste XAU / NAS)',
   },
   { id: 'twelve_data', label: 'Twelve Data — live (clé API gratuite)' },
   { id: 'finnhub', label: 'Finnhub — live (clé API gratuite)' },
+];
+
+const SETTINGS_TABS = [
+  { id: 'guide', label: 'Guide' },
+  { id: 'wgf', label: 'WGF' },
+  { id: 'market', label: 'Marché' },
+  { id: 'ia', label: 'IA' },
+  { id: 'account', label: 'Compte' },
 ];
 
 const AI_PROVIDERS = [
@@ -45,6 +62,8 @@ export default function SettingsModal() {
     settingsOpen,
     setSettingsOpen,
     setTutorialOpen,
+    setHomeOpen,
+    requestChartImport,
     settings,
     challenge,
     updateSettings,
@@ -88,6 +107,7 @@ export default function SettingsModal() {
   const [geminiEnvKey, setGeminiEnvKey] = useState(false);
   const [saveMsg, setSaveMsg] = useState('');
   const [saveOk, setSaveOk] = useState(null);
+  const [settingsTab, setSettingsTab] = useState('guide');
 
   const settingsHydratedRef = useRef(false);
   const challengeHydratedRef = useRef(false);
@@ -96,6 +116,7 @@ export default function SettingsModal() {
     if (!settingsOpen) {
       settingsHydratedRef.current = false;
       challengeHydratedRef.current = false;
+      setSettingsTab('guide');
       return;
     }
     if (!settings || settingsHydratedRef.current) return;
@@ -189,6 +210,7 @@ export default function SettingsModal() {
     () => ({
       challenge,
       marketOk:
+        isOfflineMarketProvider(marketProvider) ||
         isDemoMarketProvider(marketProvider) ||
         (isLiveMarketProvider(marketProvider) &&
           Boolean(marketApiKey.trim() || settings?.market_api_key?.trim())),
@@ -208,6 +230,9 @@ export default function SettingsModal() {
   );
 
   if (!settingsOpen) return null;
+
+  const workspaceProfile = getOnboardingProfile(resolveWorkspaceProfileId(settings));
+  const marketOffline = isOfflineMarketProvider(marketProvider);
 
   function openTutorialFromSettings() {
     setSettingsOpen(false);
@@ -402,6 +427,13 @@ export default function SettingsModal() {
     setMarketTestMessage('');
     setMarketTestOk(null);
     try {
+      if (isOfflineMarketProvider(marketProvider)) {
+        setMarketTestOk(true);
+        setMarketTestMessage(
+          'Mode manuel : aucun flux réseau. Importez un CSV/JSON sur le graphique.',
+        );
+        return;
+      }
       if (isDemoMarketProvider(marketProvider)) {
         setMarketTestOk(true);
         setMarketTestMessage(
@@ -450,27 +482,85 @@ export default function SettingsModal() {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
       <div
-        className="w-full max-w-xl rounded-xl border border-slate-700 bg-slate-900 shadow-xl"
+        className="w-full max-w-2xl rounded-xl border border-slate-700 bg-slate-900 shadow-xl"
         role="dialog"
         aria-modal="true"
         aria-labelledby="settings-title"
       >
-        <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3">
-          <h2 id="settings-title" className="text-sm font-semibold text-slate-100">
-            Paramètres
-          </h2>
-          <button
-            type="button"
-            onClick={() => setSettingsOpen(false)}
-            className="rounded p-1 text-slate-400 hover:text-white"
-            aria-label="Fermer"
-          >
-            <X className="h-4 w-4" />
-          </button>
+        <div className="border-b border-slate-800 px-4 py-3">
+          <div className="flex items-center justify-between">
+            <h2 id="settings-title" className="text-sm font-semibold text-slate-100">
+              Paramètres
+            </h2>
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(false)}
+              className="rounded p-1 text-slate-400 hover:text-white"
+              aria-label="Fermer"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-700/80 bg-slate-950/60 px-3 py-2">
+            <div>
+              <p className="text-[10px] uppercase tracking-wide text-slate-500">Profil actif</p>
+              <p className="text-xs font-medium text-slate-100">
+                {workspaceProfile.title} — {workspaceProfile.subtitle}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setSettingsOpen(false);
+                  setHomeOpen(true);
+                }}
+                className="rounded-md border border-sky-600/40 px-2 py-1 text-[10px] text-sky-200 hover:bg-sky-600/15"
+              >
+                Changer de profil
+              </button>
+              {marketOffline && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSettingsOpen(false);
+                    requestChartImport?.();
+                  }}
+                  className="rounded-md bg-sky-600 px-2 py-1 text-[10px] font-medium text-white hover:bg-sky-500"
+                >
+                  Importer CSV maintenant
+                </button>
+              )}
+            </div>
+          </div>
         </div>
         <form onSubmit={handleSave} className="flex max-h-[85vh] flex-col">
+          <div
+            className="flex shrink-0 gap-1 overflow-x-auto border-b border-slate-800 px-4 py-2"
+            role="tablist"
+            aria-label="Sections des paramètres"
+          >
+            {SETTINGS_TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={settingsTab === tab.id}
+                onClick={() => setSettingsTab(tab.id)}
+                className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-[11px] font-medium ${
+                  settingsTab === tab.id
+                    ? 'bg-slate-800 text-slate-100'
+                    : 'text-slate-500 hover:bg-slate-900 hover:text-slate-300'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
-          <fieldset className="space-y-3 rounded-xl border border-amber-500/25 bg-amber-500/5 p-3">
+          <fieldset
+            className={`space-y-3 rounded-xl border border-amber-500/25 bg-amber-500/5 p-3 ${settingsTab !== 'guide' ? 'hidden' : ''}`}
+          >
             <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-amber-300">
               Guide & paramétrage à compléter
             </legend>
@@ -502,6 +592,16 @@ export default function SettingsModal() {
             <div className="flex flex-wrap gap-2 pt-1">
               <button
                 type="button"
+                onClick={() => {
+                  setSettingsOpen(false);
+                  setHomeOpen(true);
+                }}
+                className="rounded-lg border border-sky-600/40 bg-sky-600/15 px-3 py-1.5 text-[11px] text-sky-200 hover:bg-sky-600/25"
+              >
+                Page d’accueil (profils)
+              </button>
+              <button
+                type="button"
                 onClick={openTutorialFromSettings}
                 className="rounded-lg border border-emerald-600/40 bg-emerald-600/15 px-3 py-1.5 text-[11px] text-emerald-200 hover:bg-emerald-600/25"
               >
@@ -524,7 +624,9 @@ export default function SettingsModal() {
             </div>
           </fieldset>
 
-          <fieldset className="space-y-3 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3">
+          <fieldset
+            className={`space-y-3 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3 ${settingsTab !== 'wgf' ? 'hidden' : ''}`}
+          >
             <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-emerald-400">
               Challenge prop (WGF)
             </legend>
@@ -716,15 +818,18 @@ export default function SettingsModal() {
             )}
           </fieldset>
 
-          <fieldset className="space-y-3 rounded-xl border border-sky-500/20 bg-sky-500/5 p-3">
+          <fieldset
+            className={`space-y-3 rounded-xl border border-sky-500/20 bg-sky-500/5 p-3 ${settingsTab !== 'market' ? 'hidden' : ''}`}
+          >
             <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-sky-400">
               Données marché
             </legend>
             <p className="text-[10px] leading-relaxed text-slate-500">
-              Choisissez le <strong className="font-medium text-sky-300/90">mode démo</strong>{' '}
-              (flux Twelve Data simulé, entraînement sans clé) ou un{' '}
-              <strong className="font-medium text-emerald-300/90">live API</strong> (cotes réelles
-              via Electron). Import CSV possible sur le graphique dans tous les cas.
+              <strong className="font-medium text-slate-300">Manuel</strong> : vous chargez vos
+              courbes (CSV). <strong className="font-medium text-sky-300/90">Démo</strong> : flux
+              simulé sans clé.{' '}
+              <strong className="font-medium text-emerald-300/90">Live</strong> : API Twelve Data
+              ou Finnhub.
             </p>
             <label className="block text-xs text-slate-400">
               Source des bougies
@@ -740,6 +845,12 @@ export default function SettingsModal() {
                 ))}
               </select>
             </label>
+            {isOfflineMarketProvider(marketProvider) && (
+              <p className="rounded-lg border border-slate-600/40 bg-slate-900/60 px-3 py-2 text-[10px] text-slate-300">
+                Pas de cotation en direct. Sur le graphique : Modèle CSV puis Importer, ou
+                glisser-déposer un fichier OHLC.
+              </p>
+            )}
             {isDemoMarketProvider(marketProvider) && (
               <p className="rounded-lg border border-sky-500/25 bg-sky-500/10 px-3 py-2 text-[10px] text-sky-100/90">
                 Démo : ticks XAUUSD / NAS100, spread dynamique et sessions — identique au moteur
@@ -791,14 +902,16 @@ export default function SettingsModal() {
                 </button>
               </>
             )}
-            {isDemoMarketProvider(marketProvider) && (
+            {(isDemoMarketProvider(marketProvider) || isOfflineMarketProvider(marketProvider)) && (
               <button
                 type="button"
                 disabled={testingMarket}
                 onClick={handleTestMarket}
                 className="w-full rounded-lg border border-slate-600 px-3 py-2 text-[11px] text-slate-300 disabled:opacity-50"
               >
-                Vérifier le mode démo
+                {isOfflineMarketProvider(marketProvider)
+                  ? 'Vérifier le mode manuel'
+                  : 'Vérifier le mode démo'}
               </button>
             )}
             {marketTestMessage && (
@@ -808,7 +921,9 @@ export default function SettingsModal() {
             )}
           </fieldset>
 
-          <fieldset className="space-y-3 rounded-xl border border-violet-500/15 bg-violet-500/5 p-3">
+          <fieldset
+            className={`space-y-3 rounded-xl border border-violet-500/15 bg-violet-500/5 p-3 ${settingsTab !== 'ia' ? 'hidden' : ''}`}
+          >
             <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-violet-300">
               Intelligence artificielle
             </legend>
@@ -955,7 +1070,9 @@ export default function SettingsModal() {
           )}
           </fieldset>
 
-          <fieldset className="space-y-3 rounded-xl border border-orange-500/20 bg-orange-500/5 p-3">
+          <fieldset
+            className={`space-y-3 rounded-xl border border-orange-500/20 bg-orange-500/5 p-3 ${settingsTab !== 'account' ? 'hidden' : ''}`}
+          >
             <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-orange-300">
               Trading & discipline
             </legend>

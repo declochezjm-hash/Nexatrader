@@ -1,6 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import WickWorker from '../workers/wickWorker.js?worker';
-import { fetchActiveChallenge, fetchAppSettings, fetchRecentTrades } from '../lib/db.js';
+import {
+  assertWritableDb,
+  fetchActiveChallenge,
+  fetchAppSettings,
+  fetchRecentTrades,
+} from '../lib/db.js';
 import { ensureActiveChallenge } from '../lib/challengeBootstrap.js';
 import {
   resetChallengeWithCapital,
@@ -17,6 +22,9 @@ import { executeOpenOrder, refreshEquityState } from '../lib/orderExecution.js';
 import { processMarketTick as runTradeMonitor } from '../engine/tradeMonitor.js';
 import { processWickSignal, isActionableWickSignal } from '../lib/aiPipeline.js';
 import { TUTORIAL_STORAGE_KEY } from '../lib/tutorialContent.js';
+import { HOME_LANDING_STORAGE_KEY } from '../lib/onboardingProfiles.js';
+import { buildProfileSettingsPatch } from '../lib/profileSettings.js';
+import { applyWorkspaceLayoutForProfile } from '../lib/workspaceLayout.js';
 import { askCoach, coachWelcomeMessage } from '../lib/aiCoach.js';
 import { clearCoachHistoryDb, loadCoachHistory, replaceCoachHistory } from '../lib/coachHistory.js';
 import { parseCoachSlashCommand } from '../lib/coachSlash.js';
@@ -69,6 +77,7 @@ export function TradingProvider({ children }) {
   const [booting, setBooting] = useState(true);
   const [bootError, setBootError] = useState(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [homeOpen, setHomeOpen] = useState(false);
   const [showWgfPurchasedWizard, setShowWgfPurchasedWizard] = useState(false);
   const [settings, setSettings] = useState(null);
   const [challenge, setChallenge] = useState(null);
@@ -294,6 +303,16 @@ export function TradingProvider({ children }) {
 
   useEffect(() => {
     if (booting || showOnboarding) return;
+    try {
+      if (localStorage.getItem(HOME_LANDING_STORAGE_KEY) === '1') return;
+    } catch {
+      /* ignore */
+    }
+    setHomeOpen(true);
+  }, [booting, showOnboarding]);
+
+  useEffect(() => {
+    if (booting || showOnboarding) return;
     if (Number(settingsRef.current?.first_launch_completed) !== 1) return;
     if (tutorialAutoTriggeredRef.current) return;
 
@@ -422,6 +441,14 @@ export function TradingProvider({ children }) {
 
   const registerChartControls = useCallback((api) => {
     chartControlsRef.current = api;
+  }, []);
+
+  const requestChartImport = useCallback(() => {
+    chartControlsRef.current?.openImport?.();
+  }, []);
+
+  const downloadChartSample = useCallback(() => {
+    chartControlsRef.current?.downloadSample?.();
   }, []);
 
   const clearTradeChartReview = useCallback(() => {
@@ -646,33 +673,49 @@ export function TradingProvider({ children }) {
 
   const completeOnboarding = useCallback(
     async (payload) => {
-      const db = window.nexaTrader?.db;
-      if (!db) {
-        throw new Error('SQLite indisponible.');
-      }
+      const db = await assertWritableDb();
+      await db.ensureSchema?.();
 
-      await db.run(
-        `UPDATE app_settings SET
+      assertDbWriteOk(
+        await db.run(
+          `UPDATE app_settings SET
           ai_provider = ?,
           api_key = ?,
           is_quick_setup = ?,
           default_risk_percent = ?,
           enabled_indicators = ?,
-          first_launch_completed = 1
+          first_launch_completed = 1,
+          paper_trading = ?,
+          auto_pilot = ?,
+          market_provider = ?,
+          market_api_key = ?,
+          guardian_mode = ?,
+          onboarding_profile = ?
          WHERE id = 1`,
-        [
-          payload.aiProvider,
-          payload.apiKey ?? '',
-          payload.isQuickSetup ? 1 : 0,
-          payload.riskPercent,
-          payload.enabledIndicators,
-        ],
+          [
+            payload.aiProvider,
+            payload.apiKey ?? '',
+            payload.isQuickSetup ? 1 : 0,
+            payload.riskPercent,
+            payload.enabledIndicators,
+            payload.paperTrading != null ? (payload.paperTrading ? 1 : 0) : 1,
+            payload.autoPilot ? 1 : 0,
+            payload.marketProvider ?? 'twelve_data_demo',
+            payload.marketApiKey ?? '',
+            payload.guardianMode ? 1 : 0,
+            payload.onboardingProfileId ?? 'standard',
+          ],
+        ),
+        'Onboarding — paramètres',
       );
 
-      await db.run(
+      const archiveResult = await db.run(
         `UPDATE local_challenge SET status = 'archived'
          WHERE status = 'active'`,
       );
+      if (archiveResult?.error) {
+        throw new Error(archiveResult.error);
+      }
 
       const programId = payload.wgfProgramId ?? DEFAULT_WGF_PROGRAM_ID;
       const program = getWgfProgram(programId);
@@ -704,6 +747,7 @@ export function TradingProvider({ children }) {
           track.eod_trailing_floor,
         ],
       );
+      assertDbWriteOk(insertResult, 'Onboarding — challenge');
 
       await appendWgfAuditEntry({
         challengeId: insertResult.lastInsertRowid,
@@ -713,6 +757,7 @@ export function TradingProvider({ children }) {
         equity: payload.initialBalance,
       });
 
+      applyWorkspaceLayoutForProfile(payload.onboardingProfileId ?? 'standard');
       setShowOnboarding(false);
       await reloadApp();
     },
@@ -773,6 +818,8 @@ export function TradingProvider({ children }) {
               ? 1
               : 0
             : settings?.wgf_purchased_wizard_done ?? 0,
+        onboarding_profile:
+          partial.onboardingProfileId ?? settings?.onboarding_profile ?? 'standard',
       };
 
       const result = await db.run(
@@ -789,7 +836,8 @@ export function TradingProvider({ children }) {
           market_api_key = ?,
           guardian_mode = ?,
           local_social_enabled = ?,
-          wgf_purchased_wizard_done = ?
+          wgf_purchased_wizard_done = ?,
+          onboarding_profile = ?
          WHERE id = 1`,
         [
           next.ai_provider,
@@ -805,6 +853,7 @@ export function TradingProvider({ children }) {
           next.guardian_mode ?? 0,
           next.local_social_enabled ?? 0,
           next.wgf_purchased_wizard_done ?? 0,
+          next.onboarding_profile ?? 'standard',
         ],
       );
       assertDbWriteOk(result, 'Enregistrement des paramètres');
@@ -814,6 +863,19 @@ export function TradingProvider({ children }) {
   );
 
   updateSettingsRef.current = updateSettings;
+
+  const applyWorkspaceProfile = useCallback(
+    async (profileId) => {
+      const resolved =
+        profileId === 'standard' || profileId === 'ready' || profileId === 'custom'
+          ? profileId
+          : 'standard';
+      applyWorkspaceLayoutForProfile(resolved);
+      await updateSettings(buildProfileSettingsPatch(resolved));
+      setHomeOpen(false);
+    },
+    [updateSettings],
+  );
 
   const updateChallengeSettings = useCallback(
     async (payload) => {
@@ -1152,6 +1214,8 @@ export function TradingProvider({ children }) {
       activeStopLoss,
       setActiveStopLoss,
       registerChartControls,
+      requestChartImport,
+      downloadChartSample,
     }),
     [
       symbol,
@@ -1167,6 +1231,8 @@ export function TradingProvider({ children }) {
       clearImportedSeries,
       activeStopLoss,
       registerChartControls,
+      requestChartImport,
+      downloadChartSample,
     ],
   );
 
@@ -1174,6 +1240,8 @@ export function TradingProvider({ children }) {
     () => ({
       booting,
       showOnboarding,
+      homeOpen,
+      setHomeOpen,
       showWgfPurchasedWizard,
       setShowWgfPurchasedWizard,
       completeWgfPurchasedWizard,
@@ -1189,6 +1257,7 @@ export function TradingProvider({ children }) {
       aiInsight,
       setAiInsight,
       completeOnboarding,
+      applyWorkspaceProfile,
       updateSettings,
       updateChallengeSettings,
       applyWgfProgram,
@@ -1241,6 +1310,7 @@ export function TradingProvider({ children }) {
     [
       booting,
       showOnboarding,
+      homeOpen,
       showWgfPurchasedWizard,
       completeWgfPurchasedWizard,
       settings,
@@ -1252,6 +1322,7 @@ export function TradingProvider({ children }) {
       propGuard,
       aiInsight,
       completeOnboarding,
+      applyWorkspaceProfile,
       updateSettings,
       updateChallengeSettings,
       applyWgfProgram,

@@ -7,7 +7,7 @@ const DISMISS_KEY = 'nexatrader_tip_banner_dismissed';
 
 /** Conseil du jour rotatif dans le panneau PropGuard. */
 export default function TipsBanner() {
-  const { setTutorialOpen, setCoachOpen } = useTrading();
+  const { setTutorialOpen, setCoachOpen, setHomeOpen } = useTrading();
   const [dismissed, setDismissed] = useState(() => {
     try {
       return localStorage.getItem(DISMISS_KEY) === '1';
@@ -48,6 +48,13 @@ export default function TipsBanner() {
       </div>
       <p className="text-xs font-medium text-slate-200">{tip.title}</p>
       <p className="mt-1 text-[11px] leading-relaxed text-slate-400">{tip.text}</p>
+      <button
+        type="button"
+        onClick={() => setHomeOpen(true)}
+        className="mt-2 mr-2 text-[11px] font-medium text-sky-400 hover:text-sky-300"
+      >
+        Accueil / profils →
+      </button>
       <button
         type="button"
         onClick={() => setTutorialOpen(true)}

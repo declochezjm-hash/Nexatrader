@@ -42,12 +42,17 @@ export function computeDrawdowns(challenge) {
     };
   }
 
-  const dailyDrawdownPct = Math.max(0, ((dailyStart - equity) / dailyStart) * 100);
-  const overallDrawdownPct = Math.max(0, ((initial - equity) / initial) * 100);
+  let dailyDrawdownPct = Math.max(0, ((dailyStart - equity) / dailyStart) * 100);
+  let overallDrawdownPct = Math.max(0, ((initial - equity) / initial) * 100);
+  if (challenge.status === 'failed') {
+    dailyDrawdownPct = Math.min(100, dailyDrawdownPct);
+    overallDrawdownPct = Math.min(100, overallDrawdownPct);
+  }
 
   return {
     dailyDrawdownPct: Number(dailyDrawdownPct.toFixed(2)),
     overallDrawdownPct: Number(overallDrawdownPct.toFixed(2)),
+    equityBelowZero: equity < 0,
   };
 }
 

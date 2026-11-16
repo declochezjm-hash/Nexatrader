@@ -2,13 +2,16 @@
   "name": "nexatrader",
   "version": "0.1.0",
   "description": "Application de trading autonome XAUUSD / NAS100 avec PropGuard Ultra et IA locale",
+  "author": "NexaTrader",
   "main": "electron/main.js",
   "type": "module",
   "scripts": {
     "dev": "concurrently -k \"npm run dev:vite\" \"npm run dev:electron\"",
     "dev:vite": "vite",
-    "dev:electron": "wait-on tcp:5173 && cross-env NODE_ENV=development electron .",
+    "dev:electron": "wait-on tcp:5173 && nodemon --watch electron --ext js,cjs --exec \"cross-env NODE_ENV=development electron .\"",
     "build": "vite build",
+    "package:win": "npm run build && cross-env NODE_ENV=production CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --win nsis --x64",
+    "package:dir": "npm run build && cross-env NODE_ENV=production CSC_IDENTITY_AUTO_DISCOVERY=false electron-builder --win dir --x64",
     "test:pretrade": "node scripts/test-pretrade-validation.mjs",
     "test:wgf": "node scripts/test-wgf-programs.mjs",
     "test:wgf-daily": "node scripts/test-wgf-daily-reset.mjs",
@@ -23,6 +26,10 @@
     "test:wgf-export": "node scripts/test-wgf-export.mjs",
     "test:innovation": "node scripts/test-innovation-features.mjs",
     "test:wgf-all": "npm run test:wgf && npm run test:wgf-daily && npm run test:wgf-eod && npm run test:wgf-profit && npm run test:wgf-compliance && npm run test:wgf-enforcement && npm run test:wgf-whatif && npm run test:wgf-readiness && npm run test:wgf-audit && npm run test:wgf-odp && npm run test:wgf-export",
+    "test:onboarding": "node scripts/test-onboarding-profiles.mjs",
+    "test:sqlite-migrations": "node scripts/test-sqlite-migrations.mjs",
+    "test:all": "npm run test:wgf-all && npm run test:innovation && npm run test:pretrade && npm run test:onboarding && npm run test:sqlite-migrations",
+    "test:e2e": "node scripts/test-e2e-smoke.mjs",
     "start": "cross-env NODE_ENV=production electron .",
     "postinstall": "electron-builder install-app-deps"
   },
@@ -43,6 +50,50 @@
     "postcss": "^8.4.49",
     "tailwindcss": "^3.4.16",
     "vite": "^6.0.3",
-    "wait-on": "^8.0.1"
+    "wait-on": "^8.0.1",
+    "nodemon": "^3.1.9"
+  },
+  "build": {
+    "appId": "com.nexatrader.desktop",
+    "productName": "NexaTrader",
+    "copyright": "Copyright © NexaTrader",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "src/**/*",
+      "package.json",
+      "!**/*.map",
+      "!**/node_modules/**/*"
+    ],
+    "asarUnpack": [
+      "**/node_modules/better-sqlite3/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "NexaTrader-Setup-${version}.${ext}",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerLanguages": [
+        "fr_FR"
+      ],
+      "language": "1036",
+      "shortcutName": "NexaTrader",
+      "deleteAppDataOnUninstall": false
+    }
   }
 }

@@ -1,21 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  FileSpreadsheet,
   LayoutGrid,
   Maximize2,
   PanelBottom,
   PanelRight,
   Rows3,
 } from 'lucide-react';
+import {
+  WORKSPACE_LAYOUT_STORAGE_KEY,
+  WORKSPACE_PRESETS,
+} from '../lib/workspaceLayout.js';
 
-const STORAGE_KEY = 'nexatrader_layout_v2';
-
-const PRESETS = {
-  chart: { sidebarWidth: 280, journalHeight: 140, sidebarOpen: true, bottomOpen: true },
-  balanced: { sidebarWidth: 320, journalHeight: 200, sidebarOpen: true, bottomOpen: true },
-  journal: { sidebarWidth: 260, journalHeight: 320, sidebarOpen: true, bottomOpen: true },
-  focus: { sidebarWidth: 300, journalHeight: 120, sidebarOpen: true, bottomOpen: false },
-};
-
+const STORAGE_KEY = WORKSPACE_LAYOUT_STORAGE_KEY;
+const PRESETS = WORKSPACE_PRESETS;
 const DEFAULTS = PRESETS.balanced;
 
 const LIMITS = {
@@ -234,6 +232,12 @@ export default function ResizableWorkspace({ chart, sidebar, bottom }) {
           <span className="mr-1 text-[9px] font-medium uppercase tracking-wider text-slate-600">
             Disposition
           </span>
+          <LayoutPresetButton
+            active={preset === 'standard'}
+            onClick={() => applyPreset('standard')}
+            icon={FileSpreadsheet}
+            label="Standard"
+          />
           <LayoutPresetButton
             active={preset === 'chart'}
             onClick={() => applyPreset('chart')}

@@ -103,6 +103,29 @@ export default function TradeJournal() {
     );
   }, [challenge]);
 
+  const exportDossierPdf = useCallback(async () => {
+    if (!challenge?.id) return;
+    const allTrades = await fetchAllTradesForExport();
+    const audit = await fetchWgfAuditLog(challenge.id, 500);
+    const html = buildWgfPhaseDossierHtml({
+      challenge,
+      trades: allTrades,
+      auditRows: audit,
+    });
+    const base = suggestWgfDossierBasename(challenge, 'pdf');
+    const exportApi = window.nexaTrader?.export?.htmlToPdf;
+    if (typeof exportApi === 'function') {
+      const res = await exportApi({
+        html,
+        defaultPath: base.endsWith('.pdf') ? base : `${base}.pdf`,
+      });
+      if (res?.ok === true || res?.code === 'CANCELLED') {
+        return;
+      }
+    }
+    await exportDossierHtml();
+  }, [challenge, exportDossierHtml]);
+
   return (
     <section className="flex h-full min-h-0 flex-col bg-slate-950/90">
       <header className="flex flex-wrap items-center gap-2 border-b border-slate-800/80 bg-slate-900/30 px-3 py-1.5">
@@ -155,8 +178,8 @@ export default function TradeJournal() {
             </button>
             <button
               type="button"
-              title="Rapport HTML (imprimer en PDF)"
-              onClick={() => void exportDossierHtml()}
+              title="PDF natif (Electron) ou HTML en secours"
+              onClick={() => void exportDossierPdf()}
               className="inline-flex items-center gap-1 text-[10px] text-sky-400 hover:text-sky-300"
             >
               <Download className="h-3 w-3" />

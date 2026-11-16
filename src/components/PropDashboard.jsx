@@ -1,5 +1,5 @@
 import { memo, useEffect, useState } from 'react';
-import { BookOpen, ShieldAlert, Sparkles, Trophy } from 'lucide-react';
+import { BookOpen, Home, ShieldAlert, Sparkles, Trophy } from 'lucide-react';
 import { getChallengeWgfProgram } from '../lib/wgfPrograms.js';
 import { describeNextWgfPhase, computeProfitProgress } from '../lib/wgfProfitTarget.js';
 import { computeWgfComplianceStatus } from '../lib/wgfCompliance.js';
@@ -26,6 +26,7 @@ import WgfProgramPreparationPanel from './WgfProgramPreparationPanel.jsx';
 import LocalSocialCard from './LocalSocialCard.jsx';
 
 function GaugeBar({ label, value, max, tone = 'emerald' }) {
+  const over = max > 0 && value > max;
   const pct = max > 0 ? Math.min(100, (value / max) * 100) : 0;
   const bar =
     tone === 'rose'
@@ -38,8 +39,12 @@ function GaugeBar({ label, value, max, tone = 'emerald' }) {
     <div>
       <div className="mb-1 flex justify-between text-[11px]">
         <span className="text-slate-400">{label}</span>
-        <span className="tabular-nums text-slate-300">
-          {value.toFixed(2)} % / {max} %
+        <span
+          className={`tabular-nums ${over ? 'font-medium text-rose-300' : 'text-slate-300'}`}
+          title={over ? 'Limite dépassée — créez un nouveau challenge pour repartir.' : undefined}
+        >
+          {over ? '≥ ' : ''}
+          {over ? max : value.toFixed(2)} % / {max} %
         </span>
       </div>
       <div className="h-2 overflow-hidden rounded-full bg-slate-800">
@@ -174,6 +179,8 @@ export default memo(function PropDashboard() {
     disciplineScore,
     advanceWgfPhase,
     trades,
+    setHomeOpen,
+    setSettingsOpen,
   } = useTradingSession();
 
   const [readingMode, setReadingMode] = useState(true);
@@ -207,6 +214,15 @@ export default memo(function PropDashboard() {
               ) : null}
             </p>
           </div>
+          <button
+            type="button"
+            onClick={() => setHomeOpen(true)}
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2 py-1 text-[10px] text-sky-200 hover:border-sky-400/60"
+            title="Page d’accueil — choix des profils"
+          >
+            <Home className="h-3.5 w-3.5" />
+            Accueil
+          </button>
           <button
             type="button"
             onClick={() => setReadingMode((v) => !v)}
@@ -245,8 +261,20 @@ export default memo(function PropDashboard() {
 
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
         {challenge?.status === 'failed' && (
-          <div className="shrink-0 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-200">
-            Challenge FAILED — {challenge.failure_reason}
+          <div className="shrink-0 space-y-2 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2.5 text-xs text-rose-200">
+            <p className="font-medium">Challenge FAILED</p>
+            <p className="text-rose-100/90">{challenge.failure_reason}</p>
+            <p className="text-[11px] text-rose-200/80">
+              Les jauges peuvent afficher plus de 100 % si l’équité est très négative — créez un
+              nouveau challenge pour repartir.
+            </p>
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              className="w-full rounded-lg border border-rose-400/50 bg-rose-600/25 py-2 text-[11px] font-semibold text-rose-50 hover:bg-rose-600/35"
+            >
+              Paramètres → Nouveau challenge
+            </button>
           </div>
         )}
 

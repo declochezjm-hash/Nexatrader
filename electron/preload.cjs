@@ -5,6 +5,7 @@ const ALLOWED_INVOKE_CHANNELS = new Set([
   'db:run',
   'db:get',
   'db:status',
+  'db:ensureSchema',
   'db:atomicCloseTrade',
   'app:getVersion',
   'app:getPlatform',
@@ -16,6 +17,7 @@ const ALLOWED_INVOKE_CHANNELS = new Set([
   'market:testConnection',
   'calendar:fetch',
   'ai:geminiEnvStatus',
+  'export:htmlToPdf',
 ]);
 
 const ALLOWED_ON_CHANNELS = new Set(['app:theme']);
@@ -87,6 +89,7 @@ contextBridge.exposeInMainWorld('nexaTrader', {
 
   db: {
     status: () => invokeSafe('db:status'),
+    ensureSchema: () => invokeSafe('db:ensureSchema'),
     query: dbQuery,
     run: dbRun,
     get: dbGet,
@@ -116,5 +119,9 @@ contextBridge.exposeInMainWorld('nexaTrader', {
 
   calendar: {
     fetch: (payload) => invokeSafe('calendar:fetch', payload),
+  },
+
+  export: {
+    htmlToPdf: (payload) => invokeSafe('export:htmlToPdf', payload),
   },
 });
