@@ -1,5 +1,8 @@
+import { isPositionDrawing } from './positionProjectionTool.js';
+
 const HANDLE_RADIUS = 8;
 const LINE_HIT_PX = 7;
+const POSITION_HANDLE_RADIUS = 9;
 
 function distPointToSegment(px, py, x1, y1, x2, y2) {
   const dx = x2 - x1;
@@ -13,7 +16,21 @@ function distPointToSegment(px, py, x1, y1, x2, y2) {
   return Math.hypot(px - projX, py - projY);
 }
 
+function projectPositionLines(drawing, series) {
+  if (!isPositionDrawing(drawing.type)) return null;
+  const { entry, target, stop } = drawing.coordinates ?? {};
+  if ([entry, target, stop].some((v) => v == null)) return null;
+  const yEntry = series.priceToCoordinate(entry);
+  const yTarget = series.priceToCoordinate(target);
+  const yStop = series.priceToCoordinate(stop);
+  if ([yEntry, yTarget, yStop].some((v) => v == null)) return null;
+  return { yEntry, yTarget, yStop };
+}
+
 function projectDrawingToScreen(drawing, chart, series) {
+  if (isPositionDrawing(drawing.type)) {
+    return projectPositionLines(drawing, series);
+  }
   if (drawing.type === 'horizontal' && drawing.coordinates?.price != null) {
     const y = series.priceToCoordinate(drawing.coordinates.price);
     return y == null ? null : { y };
@@ -44,6 +61,29 @@ export function hitTestDrawings(drawings, x, y, chart, series) {
     const d = drawings[i];
     const proj = projectDrawingToScreen(d, chart, series);
     if (!proj) continue;
+
+    if (isPositionDrawing(d.type) && proj.yEntry != null) {
+      const checks = [
+        ['entry', proj.yEntry],
+        ['target', proj.yTarget],
+        ['stop', proj.yStop],
+      ];
+      for (const [handle, lineY] of checks) {
+        const dist = Math.abs(y - lineY);
+        if (dist < POSITION_HANDLE_RADIUS && dist < bestDist) {
+          bestDist = dist;
+          best = { id: d.id, handle };
+        }
+      }
+      const inBox =
+        y >= Math.min(proj.yTarget, proj.yStop) - LINE_HIT_PX &&
+        y <= Math.max(proj.yTarget, proj.yStop) + LINE_HIT_PX;
+      if (inBox && !best) {
+        best = { id: d.id, handle: 'body' };
+        bestDist = 1;
+      }
+      continue;
+    }
 
     if (d.type === 'horizontal' && proj.y != null) {
       const dist = Math.abs(y - proj.y);
@@ -116,6 +156,37 @@ export function applyDrawingDrag({
     ...drawing,
     coordinates: JSON.parse(JSON.stringify(snapshot)),
   };
+
+  if (isPositionDrawing(drawing.type)) {
+    const mapPrice = (field, deltaY) => {
+      const start = snapshot[field];
+      const startY = series.priceToCoordinate(start);
+      if (startY == null) return start;
+      const price = series.coordinateToPrice(startY + deltaY);
+      if (price == null) return start;
+      return Number(Number(price).toFixed(2));
+    };
+
+  const deltaY = currentPointer.y - startPointer.y;
+
+    if (handle === 'entry') {
+      next.coordinates.entry = mapPrice('entry', deltaY);
+      return next;
+    }
+    if (handle === 'target') {
+      next.coordinates.target = mapPrice('target', deltaY);
+      return next;
+    }
+    if (handle === 'stop') {
+      next.coordinates.stop = mapPrice('stop', deltaY);
+      return next;
+    }
+
+    next.coordinates.entry = mapPrice('entry', deltaY);
+    next.coordinates.target = mapPrice('target', deltaY);
+    next.coordinates.stop = mapPrice('stop', deltaY);
+    return next;
+  }
 
   if (drawing.type === 'horizontal') {
     const startPrice = snapshot.price;

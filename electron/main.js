@@ -76,6 +76,7 @@ function registerDatabaseIpc() {
   ipcMain.handle(
     'db:ensureSchema',
     wrapDbHandler(async () => {
+      ensureDatabaseSchema();
       const database = getDatabase();
       const cols = database
         .prepare(`SELECT name FROM pragma_table_info('app_settings') ORDER BY name`)
@@ -85,6 +86,7 @@ function registerDatabaseIpc() {
         ready: true,
         appSettingsColumns: cols,
         hasOnboardingProfile: cols.includes('onboarding_profile'),
+        hasChartColors: cols.includes('chart_colors'),
       };
     }),
   );

@@ -35,7 +35,7 @@ export async function testMarketConnectionFromMain({ provider, apiKey, symbol })
   return res.data;
 }
 
-export function resolveMarketFeedLabel(settings, importedSeries) {
+export function resolveMarketFeedLabel(settings, importedSeries, importedChartImage) {
   if (importedSeries?.candles?.length) {
     return {
       tone: 'sky',
@@ -43,12 +43,20 @@ export function resolveMarketFeedLabel(settings, importedSeries) {
       title: `Graphique importé (${importedSeries.candles.length} bougies)`,
     };
   }
+  if (importedChartImage?.dataUrl) {
+    return {
+      tone: 'sky',
+      short: 'Image',
+      title: `Courbe image — ${importedChartImage.label ?? 'référence visuelle'} (tracés, pas de cotations extraites)`,
+    };
+  }
   const provider = normalizeMarketProvider(settings?.market_provider);
   if (isOfflineMarketProvider(provider)) {
     return {
       tone: 'sky',
       short: 'Manuel',
-      title: 'Sans flux live — importez un CSV ou JSON (OHLC) pour analyser et simuler',
+      title:
+        'Sans flux live — importez une image (PNG, JPG…) ou un fichier OHLC (CSV, TXT, JSON)',
     };
   }
   if (isDemoMarketProvider(provider)) {

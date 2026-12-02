@@ -26,11 +26,18 @@ import {
   getOnboardingProfile,
   resolveWorkspaceProfileId,
 } from '../lib/onboardingProfiles.js';
+import {
+  CHART_COLOR_PRESETS,
+  DEFAULT_CHART_COLORS,
+  POSITION_COLOR_PRESETS,
+  chartColorsFromSettings,
+  serializeChartColors,
+} from '../lib/chartAppearance.js';
 
 const MARKET_PROVIDERS = [
   {
     id: 'offline',
-    label: 'Manuel — import CSV / JSON (sans live, sans IA marché)',
+    label: 'Manuel — import CSV, TXT ou JSON (sans live, sans IA marché)',
   },
   {
     id: 'twelve_data_demo',
@@ -44,6 +51,7 @@ const SETTINGS_TABS = [
   { id: 'guide', label: 'Guide' },
   { id: 'wgf', label: 'WGF' },
   { id: 'market', label: 'Marché' },
+  { id: 'chart', label: 'Graphique' },
   { id: 'ia', label: 'IA' },
   { id: 'account', label: 'Compte' },
 ];
@@ -108,6 +116,8 @@ export default function SettingsModal() {
   const [saveMsg, setSaveMsg] = useState('');
   const [saveOk, setSaveOk] = useState(null);
   const [settingsTab, setSettingsTab] = useState('guide');
+  const [chartColors, setChartColors] = useState({ ...DEFAULT_CHART_COLORS });
+  const [linkWicksToBody, setLinkWicksToBody] = useState(true);
 
   const settingsHydratedRef = useRef(false);
   const challengeHydratedRef = useRef(false);
@@ -135,6 +145,9 @@ export default function SettingsModal() {
     const storedKey = settings.api_key;
     setGeminiApiKey(storedKey && storedKey !== 'google_oauth' ? storedKey : '');
     setShowOAuthAdvanced(Boolean(settings.google_oauth_client_id?.trim()));
+    const colors = chartColorsFromSettings(settings);
+    setChartColors(colors);
+    setLinkWicksToBody(colors.wickUp === colors.up && colors.wickDown === colors.down);
   }, [settingsOpen, settings]);
 
   useEffect(() => {
@@ -276,6 +289,7 @@ export default function SettingsModal() {
       marketProvider,
       marketApiKey: marketApiKey.trim() || settings?.market_api_key || '',
       localSocialEnabled,
+      chartColors: serializeChartColors(chartColors),
     };
   }
 
@@ -430,7 +444,7 @@ export default function SettingsModal() {
       if (isOfflineMarketProvider(marketProvider)) {
         setMarketTestOk(true);
         setMarketTestMessage(
-          'Mode manuel : aucun flux réseau. Importez un CSV/JSON sur le graphique.',
+          'Mode manuel : aucun flux réseau. Importez un CSV, TXT ou JSON sur le graphique.',
         );
         return;
       }
@@ -528,7 +542,7 @@ export default function SettingsModal() {
                   }}
                   className="rounded-md bg-sky-600 px-2 py-1 text-[10px] font-medium text-white hover:bg-sky-500"
                 >
-                  Importer CSV maintenant
+                  Importer un fichier
                 </button>
               )}
             </div>
@@ -826,7 +840,7 @@ export default function SettingsModal() {
             </legend>
             <p className="text-[10px] leading-relaxed text-slate-500">
               <strong className="font-medium text-slate-300">Manuel</strong> : vous chargez vos
-              courbes (CSV). <strong className="font-medium text-sky-300/90">Démo</strong> : flux
+              courbes (CSV, TXT, JSON). <strong className="font-medium text-sky-300/90">Démo</strong> : flux
               simulé sans clé.{' '}
               <strong className="font-medium text-emerald-300/90">Live</strong> : API Twelve Data
               ou Finnhub.
@@ -847,8 +861,8 @@ export default function SettingsModal() {
             </label>
             {isOfflineMarketProvider(marketProvider) && (
               <p className="rounded-lg border border-slate-600/40 bg-slate-900/60 px-3 py-2 text-[10px] text-slate-300">
-                Pas de cotation en direct. Sur le graphique : Modèle CSV puis Importer, ou
-                glisser-déposer un fichier OHLC.
+                Pas de cotation en direct. Sur le graphique : Importer une image de courbe ou un
+                fichier OHLC, ou glisser-déposer. PNG exporte la vue.
               </p>
             )}
             {isDemoMarketProvider(marketProvider) && (
@@ -919,6 +933,217 @@ export default function SettingsModal() {
                 {marketTestMessage}
               </p>
             )}
+          </fieldset>
+
+          <fieldset
+            className={`space-y-3 rounded-xl border border-cyan-500/20 bg-cyan-500/5 p-3 ${settingsTab !== 'chart' ? 'hidden' : ''}`}
+          >
+            <legend className="px-1 text-xs font-semibold uppercase tracking-wide text-cyan-300">
+              Graphique — bougies et mèches
+            </legend>
+            <p className="text-[10px] leading-relaxed text-slate-500">
+              Couleurs du chandelier (corps) et des mèches. Enregistrez pour appliquer. Sur une
+              image importée, ces couleurs concernent les bougies interactives (live / CSV), pas la
+              capture.
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {CHART_COLOR_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => {
+                    setChartColors((prev) => ({ ...prev, ...preset.colors }));
+                    setLinkWicksToBody(
+                      preset.colors.wickUp === preset.colors.up &&
+                        preset.colors.wickDown === preset.colors.down,
+                    );
+                  }}
+                  className="rounded-md border border-slate-600 bg-slate-950 px-2 py-1 text-[10px] text-slate-300 hover:border-cyan-500/50 hover:text-cyan-100"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              {[
+                { key: 'up', label: 'Bougie haussière (corps)' },
+                { key: 'down', label: 'Bougie baissière (corps)' },
+                { key: 'wickUp', label: 'Mèche haussière' },
+                { key: 'wickDown', label: 'Mèche baissière' },
+              ].map((item) => (
+                <label key={item.key} className="block text-[11px] text-slate-400">
+                  {item.label}
+                  <span className="mt-1 flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={chartColors[item.key]}
+                      disabled={
+                        linkWicksToBody && (item.key === 'wickUp' || item.key === 'wickDown')
+                      }
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        setChartColors((prev) => {
+                          const next = { ...prev, [item.key]: value };
+                          if (linkWicksToBody) {
+                            if (item.key === 'up') next.wickUp = value;
+                            if (item.key === 'down') next.wickDown = value;
+                          }
+                          return next;
+                        });
+                      }}
+                      className="h-9 w-12 cursor-pointer rounded border border-slate-700 bg-slate-950 p-0.5 disabled:opacity-40"
+                    />
+                    <input
+                      type="text"
+                      value={chartColors[item.key]}
+                      disabled={
+                        linkWicksToBody && (item.key === 'wickUp' || item.key === 'wickDown')
+                      }
+                      onChange={(e) => {
+                        const value = e.target.value;
+                        setChartColors((prev) => {
+                          const next = { ...prev, [item.key]: value };
+                          if (linkWicksToBody) {
+                            if (item.key === 'up') next.wickUp = value;
+                            if (item.key === 'down') next.wickDown = value;
+                          }
+                          return next;
+                        });
+                      }}
+                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 font-mono text-[11px] text-slate-100 disabled:opacity-40"
+                    />
+                  </span>
+                </label>
+              ))}
+            </div>
+            <label className="flex items-center gap-2 text-xs text-slate-300">
+              <input
+                type="checkbox"
+                checked={linkWicksToBody}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setLinkWicksToBody(checked);
+                  if (checked) {
+                    setChartColors((prev) => ({
+                      ...prev,
+                      wickUp: prev.up,
+                      wickDown: prev.down,
+                    }));
+                  }
+                }}
+                className="rounded border-slate-600 bg-slate-950"
+              />
+              Mêmes couleurs pour les mèches que pour le corps
+            </label>
+            <div className="flex h-16 overflow-hidden rounded-lg border border-slate-700">
+              <div className="flex flex-1 flex-col">
+                <div className="h-3" style={{ background: chartColors.wickUp }} />
+                <div className="flex-1" style={{ background: chartColors.up }} />
+                <div className="h-3" style={{ background: chartColors.wickUp }} />
+              </div>
+              <div className="flex flex-1 flex-col">
+                <div className="h-3" style={{ background: chartColors.wickDown }} />
+                <div className="flex-1" style={{ background: chartColors.down }} />
+                <div className="h-3" style={{ background: chartColors.wickDown }} />
+              </div>
+            </div>
+
+            <p className="pt-2 text-xs font-semibold uppercase tracking-wide text-cyan-300">
+              Positions Long / Short
+            </p>
+            <p className="text-[10px] leading-relaxed text-slate-500">
+              Couleurs des zones cible et stop, distinctes pour Long et Short. Plus l’opacité est
+              élevée, plus les rectangles sont visibles sur l’image ou le live.
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {POSITION_COLOR_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => setChartColors((prev) => ({ ...prev, ...preset.colors }))}
+                  className="rounded-md border border-slate-600 bg-slate-950 px-2 py-1 text-[10px] text-slate-300 hover:border-cyan-500/50 hover:text-cyan-100"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              {[
+                { key: 'longTarget', label: 'Long — cible' },
+                { key: 'longStop', label: 'Long — stop' },
+                { key: 'shortTarget', label: 'Short — cible' },
+                { key: 'shortStop', label: 'Short — stop' },
+                { key: 'entryLine', label: 'Ligne d’entrée' },
+              ].map((item) => (
+                <label key={item.key} className="block text-[11px] text-slate-400">
+                  {item.label}
+                  <span className="mt-1 flex items-center gap-2">
+                    <input
+                      type="color"
+                      value={chartColors[item.key] ?? DEFAULT_CHART_COLORS[item.key]}
+                      onChange={(e) =>
+                        setChartColors((prev) => ({ ...prev, [item.key]: e.target.value }))
+                      }
+                      className="h-9 w-12 cursor-pointer rounded border border-slate-700 bg-slate-950 p-0.5"
+                    />
+                    <input
+                      type="text"
+                      value={chartColors[item.key] ?? ''}
+                      onChange={(e) =>
+                        setChartColors((prev) => ({ ...prev, [item.key]: e.target.value }))
+                      }
+                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 font-mono text-[11px] text-slate-100"
+                    />
+                  </span>
+                </label>
+              ))}
+            </div>
+            <label className="block text-[11px] text-slate-400">
+              Opacité des zones ({Math.round((chartColors.fillOpacity ?? 0.42) * 100)} %)
+              <input
+                type="range"
+                min="12"
+                max="75"
+                value={Math.round((chartColors.fillOpacity ?? 0.42) * 100)}
+                onChange={(e) =>
+                  setChartColors((prev) => ({
+                    ...prev,
+                    fillOpacity: Number(e.target.value) / 100,
+                  }))
+                }
+                className="mt-1 w-full"
+              />
+            </label>
+            <div className="grid grid-cols-2 overflow-hidden rounded-lg border border-slate-700 text-[10px] font-medium text-slate-950">
+              <div className="flex h-12">
+                <div
+                  className="flex flex-1 items-center justify-center"
+                  style={{ background: chartColors.longTarget }}
+                >
+                  Long cible
+                </div>
+                <div
+                  className="flex flex-1 items-center justify-center text-white"
+                  style={{ background: chartColors.longStop }}
+                >
+                  Long stop
+                </div>
+              </div>
+              <div className="flex h-12">
+                <div
+                  className="flex flex-1 items-center justify-center text-slate-950"
+                  style={{ background: chartColors.shortTarget }}
+                >
+                  Short cible
+                </div>
+                <div
+                  className="flex flex-1 items-center justify-center text-white"
+                  style={{ background: chartColors.shortStop }}
+                >
+                  Short stop
+                </div>
+              </div>
+            </div>
           </fieldset>
 
           <fieldset

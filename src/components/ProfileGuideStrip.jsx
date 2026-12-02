@@ -26,6 +26,7 @@ export default function ProfileGuideStrip() {
   const {
     settings,
     importedSeries,
+    importedChartImage,
     symbol,
     trades,
     setSettingsOpen,
@@ -54,7 +55,8 @@ export default function ProfileGuideStrip() {
   const offline = isOfflineMarketProvider(market);
 
   const hasImport =
-    importedSeries?.symbol === symbol && (importedSeries?.candles?.length ?? 0) > 0;
+    (importedSeries?.symbol === symbol && (importedSeries?.candles?.length ?? 0) > 0) ||
+    (importedChartImage?.symbol === symbol && Boolean(importedChartImage?.dataUrl));
   const hasDemoFeed = !offline && chartReady;
   const hasTrade = (trades?.length ?? 0) > 0;
 
@@ -153,7 +155,7 @@ export default function ProfileGuideStrip() {
         </button>
         {offline && !hasImport && (
           <span className="text-[11px] text-amber-300">
-            Aucune donnée : cliquez le guide pour importer un CSV
+            Aucune donnée : importez une image ou un fichier OHLC
           </span>
         )}
       </div>

@@ -11,9 +11,9 @@ export const ONBOARDING_PROFILES = [
     subtitle: 'Analyse et simulation hors ligne',
     badge: 'Recommandé pour commencer',
     accent: 'sky',
-    forWho: 'Vous avez des courbes (CSV / broker) et voulez analyser sans compte API.',
+    forWho: 'Vous avez des courbes (CSV, TXT, broker) et voulez analyser sans compte API.',
     includes: [
-      'Import CSV / JSON (OHLC)',
+      'Import image de courbe (PNG, JPG) ou OHLC (CSV, TXT, JSON)',
       'Paper trading + journal',
       'PropGuard local (limites WGF simulées)',
       'Tracés et analyse des mèches',
@@ -23,7 +23,7 @@ export const ONBOARDING_PROFILES = [
       {
         title: 'Charger une courbe',
         detail:
-          'Graphique → Modèle CSV (exemple) ou Importer votre fichier. Colonnes : time, open, high, low, close.',
+          'Graphique → Importer une capture PNG/JPG de votre plateforme, ou un fichier OHLC (CSV, TXT, JSON).',
       },
       {
         title: 'Lire le marché',
@@ -148,7 +148,7 @@ export const WORKSPACE_GUIDE_STEPS = {
     {
       id: 'load',
       title: 'Charger vos bougies',
-      how: 'Cliquez Importer ou déposez un fichier CSV/JSON (time, open, high, low, close). Téléchargez le modèle si besoin.',
+      how: 'Cliquez Importer ou déposez une image (PNG, JPG, WebP) ou un fichier OHLC. PNG exporte la vue avec vos tracés.',
       action: 'import',
       actionLabel: 'Importer maintenant',
       altAction: 'sample',

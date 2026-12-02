@@ -1,7 +1,7 @@
 /** Providers utilisant le moteur Twelve Data local (démo, sans clé). */
 export const DEMO_MARKET_PROVIDERS = new Set(['twelve_data_demo', 'simulated']);
 
-/** Pas de flux : import CSV / JSON uniquement. */
+/** Pas de flux : import fichier (CSV, TXT, TSV, JSON). */
 export const OFFLINE_MARKET_PROVIDERS = new Set(['offline', 'manual', 'csv']);
 
 /** Providers nécessitant une clé API et le bridge Electron. */

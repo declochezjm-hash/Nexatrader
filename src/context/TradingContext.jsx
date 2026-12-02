@@ -44,6 +44,7 @@ import {
 } from '../lib/wgfPrograms.js';
 import { buildChallengeTrackingFields } from '../lib/challengeEquity.js';
 import { appendWgfAuditEntry, ensureWgfAuditBootstrap } from '../lib/wgfAuditLog.js';
+import { canPersistChartImageDataUrl } from '../lib/chartImageImport.js';
 
 function patternDirectionFromSnapshot(snap) {
   if (!snap) return null;
@@ -54,6 +55,7 @@ function patternDirectionFromSnapshot(snap) {
 }
 
 const IMPORT_STORAGE_KEY = 'nexatrader_imported_candles_v1';
+const IMPORT_IMAGE_STORAGE_KEY = 'nexatrader_imported_chart_image_v1';
 const IMPORT_MAX_CANDLES = 1500;
 
 function trimImportedSeries(payload) {
@@ -124,6 +126,7 @@ export function TradingProvider({ children }) {
   coachMessagesRef.current = coachMessages;
   const chartControlsRef = useRef(null);
   const [importedSeries, setImportedSeriesState] = useState(null);
+  const [importedChartImage, setImportedChartImageState] = useState(null);
   const [activeTradeReview, setActiveTradeReview] = useState(null);
 
   const workerRef = useRef(null);
@@ -146,6 +149,13 @@ export function TradingProvider({ children }) {
           setImportedSeriesState(trimImportedSeries(parsed));
         }
       }
+      const imgRaw = sessionStorage.getItem(IMPORT_IMAGE_STORAGE_KEY);
+      if (imgRaw) {
+        const parsedImg = JSON.parse(imgRaw);
+        if (parsedImg?.dataUrl) {
+          setImportedChartImageState(parsedImg);
+        }
+      }
     } catch {
       /* ignore */
     }
@@ -154,11 +164,28 @@ export function TradingProvider({ children }) {
   const setImportedSeries = useCallback((payload) => {
     const next = payload ? trimImportedSeries(payload) : null;
     setImportedSeriesState(next);
+    setImportedChartImageState(null);
     try {
       if (next) {
         localStorage.setItem(IMPORT_STORAGE_KEY, JSON.stringify(next));
       } else {
         localStorage.removeItem(IMPORT_STORAGE_KEY);
+      }
+      sessionStorage.removeItem(IMPORT_IMAGE_STORAGE_KEY);
+    } catch {
+      /* quota */
+    }
+  }, []);
+
+  const setImportedChartImage = useCallback((payload) => {
+    setImportedChartImageState(payload);
+    setImportedSeriesState(null);
+    try {
+      localStorage.removeItem(IMPORT_STORAGE_KEY);
+      if (payload?.dataUrl && canPersistChartImageDataUrl(payload.dataUrl)) {
+        sessionStorage.setItem(IMPORT_IMAGE_STORAGE_KEY, JSON.stringify(payload));
+      } else {
+        sessionStorage.removeItem(IMPORT_IMAGE_STORAGE_KEY);
       }
     } catch {
       /* quota */
@@ -166,8 +193,15 @@ export function TradingProvider({ children }) {
   }, []);
 
   const clearImportedSeries = useCallback(() => {
-    setImportedSeries(null);
-  }, [setImportedSeries]);
+    setImportedSeriesState(null);
+    setImportedChartImageState(null);
+    try {
+      localStorage.removeItem(IMPORT_STORAGE_KEY);
+      sessionStorage.removeItem(IMPORT_IMAGE_STORAGE_KEY);
+    } catch {
+      /* ignore */
+    }
+  }, []);
 
   const refreshChallenge = useCallback(async () => {
     try {
@@ -772,6 +806,7 @@ export function TradingProvider({ children }) {
           'SQLite indisponible. Ouvrez la fenêtre « NexaTrader — Desktop » (npm run dev), pas l’aperçu navigateur.',
         );
       }
+      await db.ensureSchema?.();
 
       const aiProvider = normalizeGeminiSettingsId(
         partial.aiProvider ?? settings?.ai_provider,
@@ -820,6 +855,10 @@ export function TradingProvider({ children }) {
             : settings?.wgf_purchased_wizard_done ?? 0,
         onboarding_profile:
           partial.onboardingProfileId ?? settings?.onboarding_profile ?? 'standard',
+        chart_colors:
+          partial.chartColors !== undefined
+            ? partial.chartColors
+            : settings?.chart_colors ?? null,
       };
 
       const result = await db.run(
@@ -837,7 +876,8 @@ export function TradingProvider({ children }) {
           guardian_mode = ?,
           local_social_enabled = ?,
           wgf_purchased_wizard_done = ?,
-          onboarding_profile = ?
+          onboarding_profile = ?,
+          chart_colors = ?
          WHERE id = 1`,
         [
           next.ai_provider,
@@ -854,6 +894,7 @@ export function TradingProvider({ children }) {
           next.local_social_enabled ?? 0,
           next.wgf_purchased_wizard_done ?? 0,
           next.onboarding_profile ?? 'standard',
+          next.chart_colors ?? null,
         ],
       );
       assertDbWriteOk(result, 'Enregistrement des paramètres');
@@ -1210,6 +1251,8 @@ export function TradingProvider({ children }) {
       setDrawings,
       importedSeries,
       setImportedSeries,
+      importedChartImage,
+      setImportedChartImage,
       clearImportedSeries,
       activeStopLoss,
       setActiveStopLoss,
@@ -1228,6 +1271,8 @@ export function TradingProvider({ children }) {
       drawings,
       importedSeries,
       setImportedSeries,
+      importedChartImage,
+      setImportedChartImage,
       clearImportedSeries,
       activeStopLoss,
       registerChartControls,

@@ -20,6 +20,7 @@ export const APP_SETTINGS_MIGRATION_COLUMNS = [
       name: 'onboarding_profile',
       ddl: "TEXT NOT NULL DEFAULT 'standard'",
     },
+    { name: 'chart_colors', ddl: 'TEXT' },
 ];
 
 const challengeColumns = [

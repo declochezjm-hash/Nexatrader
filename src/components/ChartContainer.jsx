@@ -6,7 +6,30 @@ import {
   createTwelveDataFeed,
   generateHistoricalCandles,
 } from '../engine/twelveDataFeed.js';
-import { parseCandleFile, downloadSampleCsv } from '../lib/candleImport.js';
+import {
+  downloadCandlesCsv,
+  downloadSampleCsv,
+  parseCandleFile,
+} from '../lib/candleImport.js';
+import {
+  isChartImageFile,
+  loadChartImageFile,
+  MARKET_FILE_ACCEPT,
+} from '../lib/chartImageImport.js';
+import {
+  computePositionProjectionMetrics,
+  createPositionAt,
+  isPositionDrawing,
+} from '../lib/positionProjectionTool.js';
+import { calculateLotSize } from '../engine/positionSizer.js';
+import { chartColorsFromSettings, toCandlestickSeriesOptions } from '../lib/chartAppearance.js';
+import { drawPositionProjection } from '../lib/positionProjectionDraw.js';
+import {
+  buildImageImportMeta,
+  containedImageRect,
+  createImageChartAdapter,
+  defaultImagePriceRange,
+} from '../lib/imageChartScale.js';
 import { fetchLiveCandlesFromMain, resolveMarketFeedLabel } from '../lib/marketDataClient.js';
 import {
   isDemoMarketProvider,
@@ -62,14 +85,18 @@ export default memo(function ChartContainer() {
     setChartBridge,
     setChartReady,
     drawingTool,
+    setDrawingTool,
     drawings,
     setDrawings,
+    marketPrice,
     setMarketPrice,
     setCurrentSpread,
     setActiveStopLoss,
     activeStopLoss,
     importedSeries,
     setImportedSeries,
+    importedChartImage,
+    setImportedChartImage,
     clearImportedSeries,
     registerChartControls,
   } = useTradingMarket();
@@ -80,6 +107,7 @@ export default memo(function ChartContainer() {
     setLatestChartSignal,
     setInSession,
     settings,
+    challenge,
     processMarketTick,
     replayActive,
     activeTradeReview,
@@ -126,12 +154,40 @@ export default memo(function ChartContainer() {
   const tickUiFlushTimerRef = useRef(null);
   const lastAssetSignalsRef = useRef([]);
   const tradeReviewPriceLinesRef = useRef([]);
+  const settingsOverlayRef = useRef(settings);
+  const challengeOverlayRef = useRef(challenge);
+  const marketPriceOverlayRef = useRef(marketPrice);
+  const importedImageRef = useRef(importedChartImage);
+  settingsOverlayRef.current = settings;
+  challengeOverlayRef.current = challenge;
+  importedImageRef.current = importedChartImage;
+  marketPriceOverlayRef.current =
+    importedChartImage?.dataUrl && importedChartImage.symbol === symbol
+      ? importedChartImage.markPrice ?? importedChartImage.priceHigh
+      : marketPrice;
+
+  const getPlotAdapters = useCallback(() => {
+    const img = importedImageRef.current;
+    const wrap = wrapRef.current;
+    if (img?.dataUrl && img.symbol === symbol && wrap) {
+      const { width, height } = wrap.getBoundingClientRect();
+      const rect = containedImageRect(width, height, img.width, img.height);
+      const fallback = defaultImagePriceRange(symbol);
+      return createImageChartAdapter({
+        ...rect,
+        priceHigh: img.priceHigh ?? fallback.priceHigh,
+        priceLow: img.priceLow ?? fallback.priceLow,
+        t0: img.t0 ?? Math.floor(Date.now() / 1000) - 12 * 3600,
+        t1: img.t1 ?? Math.floor(Date.now() / 1000),
+      });
+    }
+    return { chart: chartRef.current, series: seriesRef.current };
+  }, [symbol]);
 
   const redrawOverlay = useCallback(() => {
     const canvas = overlayRef.current;
-    const chart = chartRef.current;
-    const series = seriesRef.current;
-    const wrap = chartHostRef.current;
+    const wrap = wrapRef.current ?? chartHostRef.current;
+    const { chart, series } = getPlotAdapters();
     if (!canvas || !chart || !series || !wrap) return;
 
     const { width, height } = wrap.getBoundingClientRect();
@@ -145,6 +201,30 @@ export default memo(function ChartContainer() {
 
     for (const d of drawingsRef.current) {
       const isSelected = selectedId != null && d.id === selectedId;
+      if (isPositionDrawing(d.type)) {
+        const side = d.type === 'long_position' ? 'long' : 'short';
+        const c = d.coordinates ?? {};
+        const metrics = computePositionProjectionMetrics({
+          side,
+          entry: c.entry,
+          target: c.target,
+          stop: c.stop,
+          quantity: c.quantity,
+          symbol,
+          marketPrice: marketPriceOverlayRef.current,
+        });
+        drawPositionProjection(
+          ctx,
+          d,
+          chart,
+          series,
+          width,
+          metrics,
+          isSelected,
+          settingsOverlayRef.current,
+        );
+        continue;
+      }
       ctx.lineWidth = isSelected ? (d.lineWidth ?? 2) + 1 : (d.lineWidth ?? 2);
       ctx.setLineDash(d.type === 'horizontal' ? [6, 4] : []);
 
@@ -225,7 +305,7 @@ export default memo(function ChartContainer() {
         ctx.setLineDash([]);
       }
     }
-  }, []);
+  }, [getPlotAdapters, symbol]);
 
   const placeDrawingAt = useCallback(
     async (time, price) => {
@@ -233,6 +313,43 @@ export default memo(function ChartContainer() {
 
       const bridge = bridgeRef.current;
       const roundedPrice = Number(Number(price).toFixed(2));
+
+      if (drawingTool === 'long_position' || drawingTool === 'short_position') {
+        const side = drawingTool === 'long_position' ? 'long' : 'short';
+        const built = createPositionAt({
+          side,
+          time,
+          entry: roundedPrice,
+          symbol,
+          timeframe,
+          balance:
+            challengeOverlayRef.current?.current_equity ??
+            challengeOverlayRef.current?.initial_balance ??
+            100_000,
+          riskPercent: settingsOverlayRef.current?.default_risk_percent ?? 1,
+        });
+        const id =
+          (bridge
+            ? await bridge.persistDrawing(symbol, {
+                type: drawingTool,
+                coordinates: built.coordinates,
+              })
+            : null) ?? `local-${Date.now()}`;
+        setDrawings((prev) => [
+          ...prev,
+          {
+            id,
+            type: drawingTool,
+            coordinates: built.coordinates,
+            color: side === 'long' ? '#22c55e' : '#ef4444',
+            lineWidth: 2,
+          },
+        ]);
+        setDrawHint('Position placée — poignées : entrée, cible, stop');
+        setDrawingTool(null);
+        redrawOverlay();
+        return;
+      }
 
       if (drawingTool === 'horizontal') {
         const coordinates = { price: roundedPrice };
@@ -281,7 +398,7 @@ export default memo(function ChartContainer() {
         redrawOverlay();
       }
     },
-    [drawingTool, redrawOverlay, setDrawings, symbol],
+    [drawingTool, redrawOverlay, setDrawingTool, setDrawings, symbol, timeframe],
   );
 
   const hitTestPrice = useCallback((y, price) => {
@@ -423,14 +540,9 @@ export default memo(function ChartContainer() {
       },
     });
 
-    const series = chart.addCandlestickSeries({
-      upColor: '#10b981',
-      downColor: '#f43f5e',
-      borderUpColor: '#10b981',
-      borderDownColor: '#f43f5e',
-      wickUpColor: '#10b981',
-      wickDownColor: '#f43f5e',
-    });
+    const series = chart.addCandlestickSeries(
+      toCandlestickSeriesOptions(chartColorsFromSettings(settings)),
+    );
 
     chartRef.current = chart;
     seriesRef.current = series;
@@ -446,6 +558,7 @@ export default memo(function ChartContainer() {
       redrawOverlay();
     });
     resizeObs.observe(chartHostRef.current);
+    if (wrapRef.current) resizeObs.observe(wrapRef.current);
 
     return () => {
       resizeObs.disconnect();
@@ -466,6 +579,10 @@ export default memo(function ChartContainer() {
   }, [timeframe]);
 
   useEffect(() => {
+    seriesRef.current?.applyOptions(toCandlestickSeriesOptions(chartColorsFromSettings(settings)));
+  }, [settings?.chart_colors]);
+
+  useEffect(() => {
     if (chartRef.current) {
       applyChartFollowLive(chartRef.current, followLive, barSpacingRef);
     }
@@ -482,24 +599,12 @@ export default memo(function ChartContainer() {
   }, [drawingTool, symbol, redrawOverlay]);
 
   useEffect(() => {
-    const chart = chartRef.current;
-    const series = seriesRef.current;
-    if (!chart || !series || !drawingTool) return undefined;
-
-    const handler = (param) => {
-      if (!param.point || param.time == null) return;
-      const price = series.coordinateToPrice(param.point.y);
-      if (price == null) return;
-      void placeDrawingAt(param.time, price);
-    };
-
-    chart.subscribeClick(handler);
-    return () => chart.unsubscribeClick(handler);
-  }, [drawingTool, placeDrawingAt]);
+    redrawOverlay();
+  }, [importedChartImage, redrawOverlay]);
 
   useEffect(() => {
     redrawOverlay();
-  }, [drawings, selectedDrawingId, redrawOverlay]);
+  }, [drawings, selectedDrawingId, marketPrice, settings?.chart_colors, redrawOverlay]);
 
   useEffect(() => {
     if (selectedDrawingId == null) return undefined;
@@ -565,10 +670,37 @@ export default memo(function ChartContainer() {
   const ingestCandleFile = useCallback(
     async (file) => {
       if (!file) return;
-      const text = await file.text();
-      const candles = parseCandleFile(text, file.name, symbol);
+      if (isChartImageFile(file)) {
+        try {
+          const img = await loadChartImageFile(file);
+          setImportedChartImage({
+            ...buildImageImportMeta(symbol, img),
+            label: img.name,
+            importedAt: Date.now(),
+          });
+          applyCandlesToChart([]);
+          seriesRef.current?.setData([]);
+          setFeedHint(
+            `Image « ${file.name} » — réglez Haut / Bas sur l’axe, puis posez Long ou Short.`,
+          );
+          setFeedVersion((v) => v + 1);
+        } catch (error) {
+          setFeedHint(error?.message || 'Image illisible.');
+        }
+        return;
+      }
+      let candles = [];
+      try {
+        const text = await file.text();
+        candles = parseCandleFile(text, file.name, symbol);
+      } catch (error) {
+        setFeedHint(error?.message || 'Fichier illisible.');
+        return;
+      }
       if (!candles.length) {
-        setFeedHint('Fichier illisible — colonnes time, open, high, low, close requises.');
+        setFeedHint(
+          'Fichier illisible — image (PNG/JPG) ou données OHLC (CSV, TXT, TSV, JSON).',
+        );
         return;
       }
       setImportedSeries({
@@ -579,8 +711,98 @@ export default memo(function ChartContainer() {
       });
       setFeedHint(`${candles.length} bougies importées depuis ${file.name}.`);
     },
-    [setImportedSeries, symbol],
+    [applyCandlesToChart, setImportedChartImage, setImportedSeries, symbol],
   );
+
+  const updateImportedImageScale = useCallback(
+    (patch) => {
+      const current = importedImageRef.current;
+      if (!current?.dataUrl) return;
+      setImportedChartImage({ ...current, ...patch });
+    },
+    [setImportedChartImage],
+  );
+
+  const exportChartImage = useCallback(() => {
+    const chart = chartRef.current;
+    const overlay = overlayRef.current;
+    const wrap = wrapRef.current;
+    const imageSrc =
+      importedChartImage?.symbol === symbol ? importedChartImage.dataUrl : null;
+    if (!imageSrc && (!chart || !candlesRef.current.length)) {
+      setFeedHint('Aucune courbe à exporter.');
+      return;
+    }
+
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+
+    const finish = (canvas) => {
+      canvas.toBlob((blob) => {
+        if (!blob) {
+          setFeedHint('Export image impossible.');
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `nexatrader-${symbol}-${timeframe}-${stamp}.png`;
+        a.click();
+        URL.revokeObjectURL(url);
+        setFeedHint('Courbe exportée en PNG.');
+      }, 'image/png');
+    };
+
+    if (imageSrc && wrap) {
+      const { width, height } = wrap.getBoundingClientRect();
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.floor(width));
+      canvas.height = Math.max(1, Math.floor(height));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        setFeedHint('Export image impossible.');
+        return;
+      }
+      const base = new Image();
+      base.onload = () => {
+        ctx.drawImage(base, 0, 0, canvas.width, canvas.height);
+        if (overlay?.width && overlay?.height) {
+          ctx.drawImage(overlay, 0, 0, canvas.width, canvas.height);
+        }
+        finish(canvas);
+      };
+      base.onerror = () => setFeedHint('Export image impossible.');
+      base.src = imageSrc;
+      return;
+    }
+
+    const shot = chart.takeScreenshot();
+    const canvas = document.createElement('canvas');
+    canvas.width = shot.width;
+    canvas.height = shot.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      setFeedHint('Export image impossible.');
+      return;
+    }
+    ctx.drawImage(shot, 0, 0);
+    if (overlay?.width && overlay?.height) {
+      ctx.drawImage(overlay, 0, 0, canvas.width, canvas.height);
+    }
+    finish(canvas);
+  }, [importedChartImage, symbol, timeframe]);
+
+  const exportChartCsv = useCallback(() => {
+    if (!candlesRef.current.length) {
+      setFeedHint('Aucune courbe à exporter.');
+      return;
+    }
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+    downloadCandlesCsv(
+      candlesRef.current,
+      `nexatrader-${symbol}-${timeframe}-${stamp}.csv`,
+    );
+    setFeedHint('Courbe exportée en CSV.');
+  }, [symbol, timeframe]);
 
   useEffect(() => {
     setFeedPaused(false);
@@ -590,16 +812,29 @@ export default memo(function ChartContainer() {
   useEffect(() => {
     let cancelled = false;
 
+    const useImage =
+      importedChartImage?.dataUrl && importedChartImage.symbol === symbol;
     const useImport =
       importedSeries?.candles?.length > 0 && importedSeries.symbol === symbol;
+    const useStaticImport = useImport || useImage;
     const provider = normalizeMarketProvider(settings?.market_provider);
-    const useLive = !useImport && isLiveMarketProvider(provider);
-    const useOffline = !useImport && isOfflineMarketProvider(provider);
-    const useDemo = !useImport && !useOffline && isDemoMarketProvider(provider);
+    const useLive = !useStaticImport && isLiveMarketProvider(provider);
+    const useOffline = !useStaticImport && isOfflineMarketProvider(provider);
+    const useDemo = !useStaticImport && !useOffline && isDemoMarketProvider(provider);
 
     async function loadSeries() {
       tickRef.current = 0;
       feedRuntimeRef.current.feed?.stop?.();
+
+      if (useImage && !useImport) {
+        feedRuntimeRef.current = { mode: 'image' };
+        if (!cancelled) {
+          applyCandlesToChart([]);
+          setFeedHint('');
+          setFeedVersion((v) => v + 1);
+        }
+        return;
+      }
 
       if (useImport) {
         feedRuntimeRef.current = { mode: 'import' };
@@ -615,7 +850,9 @@ export default memo(function ChartContainer() {
         feedRuntimeRef.current = { mode: 'offline' };
         if (!cancelled) {
           applyCandlesToChart([]);
-          setFeedHint('Mode manuel — importez un CSV ou JSON (time, open, high, low, close).');
+          setFeedHint(
+            'Mode manuel — image (PNG, JPG…) ou fichier OHLC (CSV, TXT, JSON).',
+          );
           setFeedVersion((v) => v + 1);
         }
         return;
@@ -683,6 +920,7 @@ export default memo(function ChartContainer() {
     settings?.market_provider,
     settings?.market_api_key,
     importedSeries,
+    importedChartImage,
     applyCandlesToChart,
   ]);
 
@@ -690,7 +928,7 @@ export default memo(function ChartContainer() {
     if (feedPaused || replayActive) return undefined;
 
     const rt = feedRuntimeRef.current;
-    if (rt.mode === 'import' || rt.mode === 'offline') return undefined;
+    if (rt.mode === 'import' || rt.mode === 'offline' || rt.mode === 'image') return undefined;
 
     let cancelled = false;
     let pollInterval = null;
@@ -768,8 +1006,10 @@ export default memo(function ChartContainer() {
     queueTickUiUpdates,
   ]);
 
+  const feedIsImage =
+    importedChartImage?.dataUrl && importedChartImage.symbol === symbol;
   const feedIsStatic =
-    importedSeries?.candles?.length > 0 && importedSeries.symbol === symbol;
+    (importedSeries?.candles?.length > 0 && importedSeries.symbol === symbol) || feedIsImage;
   const feedIsOffline = isOfflineMarketProvider(settings?.market_provider) && !feedIsStatic;
 
   const pauseDirect = () => {
@@ -910,6 +1150,7 @@ export default memo(function ChartContainer() {
   const feedBadge = resolveMarketFeedLabel(
     settings,
     importedSeries?.symbol === symbol ? importedSeries : null,
+    feedIsImage ? importedChartImage : null,
   );
   const badgeClass =
     feedBadge.tone === 'emerald'
@@ -940,6 +1181,20 @@ export default memo(function ChartContainer() {
     if (!drag) return;
     const drawing = drawingsRef.current.find((d) => d.id === drag.id);
     const bridge = bridgeRef.current;
+    if (drawing && isPositionDrawing(drawing.type)) {
+      const c = drawing.coordinates;
+      const sizing = calculateLotSize({
+        balance:
+          challengeOverlayRef.current?.current_equity ??
+          challengeOverlayRef.current?.initial_balance ??
+          100_000,
+        riskPercent: settingsOverlayRef.current?.default_risk_percent ?? 1,
+        entryPrice: c.entry,
+        stopLossPrice: c.stop,
+        symbol,
+      });
+      drawing.coordinates.quantity = sizing.lotSize;
+    }
     if (drawing && bridge) {
       await bridge.persistDrawing(symbol, {
         id: drawing.id,
@@ -947,14 +1202,29 @@ export default memo(function ChartContainer() {
         coordinates: drawing.coordinates,
       });
     }
-  }, [symbol]);
+    redrawOverlay();
+  }, [symbol, redrawOverlay]);
 
   const onChartPointerDown = (e) => {
-    if (drawingTool) return;
-    if (!chartHostRef.current || !seriesRef.current || !chartRef.current) return;
-    const rect = chartHostRef.current.getBoundingClientRect();
+    if (e.target?.closest?.('input, button, label, select')) return;
+    const wrap = wrapRef.current;
+    const { chart, series } = getPlotAdapters();
+    if (!wrap || !chart || !series) return;
+    const rect = wrap.getBoundingClientRect();
     const y = e.clientY - rect.top;
     const x = e.clientX - rect.left;
+
+    if (drawingTool) {
+      const time = chart.timeScale().coordinateToTime(x);
+      const price = series.coordinateToPrice(y);
+      if (time != null && price != null) {
+        void placeDrawingAt(time, price);
+      }
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+
     if (hitTestPrice(y, slPrice)) {
       setDragTarget('sl');
       e.stopPropagation();
@@ -966,13 +1236,7 @@ export default memo(function ChartContainer() {
       return;
     }
 
-    const hit = hitTestDrawings(
-      drawingsRef.current,
-      x,
-      y,
-      chartRef.current,
-      seriesRef.current,
-    );
+    const hit = hitTestDrawings(drawingsRef.current, x, y, chart, series);
     if (hit) {
       const d = drawingsRef.current.find((item) => item.id === hit.id);
       if (!d) return;
@@ -993,8 +1257,10 @@ export default memo(function ChartContainer() {
   };
 
   const onChartPointerMove = (e) => {
-    if (!chartHostRef.current || !seriesRef.current || !chartRef.current) return;
-    const rect = chartHostRef.current.getBoundingClientRect();
+    const wrap = wrapRef.current;
+    const { chart, series } = getPlotAdapters();
+    if (!wrap || !chart || !series) return;
+    const rect = wrap.getBoundingClientRect();
     const y = e.clientY - rect.top;
     const x = e.clientX - rect.left;
 
@@ -1009,8 +1275,8 @@ export default memo(function ChartContainer() {
           handle: handle === 'line' ? 'body' : handle,
           startPointer: { x: drag.startX, y: drag.startY },
           currentPointer: { x, y },
-          chart: chartRef.current,
-          series: seriesRef.current,
+          chart,
+          series,
           snapshot: drag.snapshot,
         });
         setDrawings((prev) =>
@@ -1021,8 +1287,8 @@ export default memo(function ChartContainer() {
       return;
     }
 
-    if (!dragTarget || !seriesRef.current) return;
-    const price = seriesRef.current.coordinateToPrice(y);
+    if (!dragTarget) return;
+    const price = series.coordinateToPrice(y);
     if (price == null) return;
     const rounded = Number(price.toFixed(2));
     if (dragTarget === 'sl') {
@@ -1096,7 +1362,7 @@ export default memo(function ChartContainer() {
           </button>
           <button
             type="button"
-            title="Importer CSV ou JSON (OHLC)"
+            title="Importer image (PNG, JPG…) ou données OHLC (CSV, TXT, JSON)"
             className={`rounded border px-2 py-0.5 ${
               feedIsOffline
                 ? 'border-sky-500/50 bg-sky-600/25 font-medium text-sky-100 hover:border-sky-400'
@@ -1106,7 +1372,23 @@ export default memo(function ChartContainer() {
           >
             Importer
           </button>
-          {importedSeries?.symbol === symbol && importedSeries?.candles?.length > 0 && (
+          <button
+            type="button"
+            title="Exporter la courbe affichée en image PNG"
+            className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-slate-300 hover:border-slate-500"
+            onClick={exportChartImage}
+          >
+            PNG
+          </button>
+          <button
+            type="button"
+            title="Exporter les bougies affichées en CSV"
+            className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-slate-300 hover:border-slate-500"
+            onClick={exportChartCsv}
+          >
+            Export CSV
+          </button>
+          {feedIsStatic && (
             <button
               type="button"
               title="Revenir au flux simulé ou live"
@@ -1122,7 +1404,7 @@ export default memo(function ChartContainer() {
           <input
             ref={fileInputRef}
             type="file"
-            accept=".csv,.json,text/csv,application/json"
+            accept={MARKET_FILE_ACCEPT}
             className="hidden"
             onChange={(e) => {
               const file = e.target.files?.[0];
@@ -1241,7 +1523,7 @@ export default memo(function ChartContainer() {
       <div
         ref={wrapRef}
         className={`relative min-h-0 flex-1 ${drawingTool ? 'cursor-crosshair' : selectedDrawingId != null ? 'cursor-grab' : ''}`}
-        onPointerDown={onChartPointerDown}
+        onPointerDownCapture={onChartPointerDown}
         onPointerMove={onChartPointerMove}
         onPointerUp={(e) => {
           if (editDragRef.current) {
@@ -1283,10 +1565,10 @@ export default memo(function ChartContainer() {
             <div className="pointer-events-auto max-w-lg rounded-2xl border border-sky-500/30 bg-slate-900/95 px-6 py-6 text-center shadow-2xl">
               <p className="text-base font-semibold text-sky-100">Profil Standard — chargez vos données</p>
               <p className="mt-2 text-xs leading-relaxed text-slate-300">
-                Pas de flux réseau. Fichier <strong className="text-slate-100">CSV ou JSON</strong>{' '}
-                avec colonnes{' '}
-                <code className="rounded bg-slate-800 px-1 text-sky-200">time, open, high, low, close</code>
-                . Vous pouvez aussi glisser-déposer sur le graphique.
+                Pas de flux réseau. Importez une{' '}
+                <strong className="text-slate-100">image</strong> (PNG, JPG) ou un fichier{' '}
+                <strong className="text-slate-100">OHLC</strong>. Sur l’image comme en live : outils{' '}
+                <strong className="text-slate-100">Long / Short</strong> (cible, stop, R:R, montants).
               </p>
               <div className="mt-4 flex flex-wrap justify-center gap-2">
                 <button
@@ -1313,10 +1595,64 @@ export default memo(function ChartContainer() {
         )}
         {dragOver && (
           <div className="pointer-events-none absolute inset-0 z-[3] flex items-center justify-center border-2 border-dashed border-sky-400/60 bg-sky-500/10 text-sm text-sky-200">
-            Déposez un CSV ou JSON OHLC
+            Déposez une image ou un fichier OHLC
           </div>
         )}
-        <div ref={chartHostRef} className="absolute inset-0 z-0" />
+        {feedIsImage && (
+          <>
+            <img
+              src={importedChartImage.dataUrl}
+              alt={importedChartImage.label ?? 'Courbe importée'}
+              className="pointer-events-none absolute inset-0 z-[1] h-full w-full bg-[#0b0f14] object-contain"
+            />
+            <div className="pointer-events-auto absolute left-2 right-2 top-2 z-[4] flex flex-wrap items-end gap-2 rounded-lg border border-slate-700/80 bg-slate-950/90 px-2 py-1.5 text-[10px] text-slate-300 shadow-lg">
+              <span className="font-medium text-sky-200">Échelle capture</span>
+              <label className="flex items-center gap-1">
+                Haut
+                <input
+                  type="number"
+                  step="0.01"
+                  value={importedChartImage.priceHigh ?? ''}
+                  onChange={(e) =>
+                    updateImportedImageScale({ priceHigh: Number(e.target.value) })
+                  }
+                  className="w-24 rounded border border-slate-700 bg-slate-900 px-1 py-0.5 text-[11px] text-slate-100"
+                />
+              </label>
+              <label className="flex items-center gap-1">
+                Bas
+                <input
+                  type="number"
+                  step="0.01"
+                  value={importedChartImage.priceLow ?? ''}
+                  onChange={(e) =>
+                    updateImportedImageScale({ priceLow: Number(e.target.value) })
+                  }
+                  className="w-24 rounded border border-slate-700 bg-slate-900 px-1 py-0.5 text-[11px] text-slate-100"
+                />
+              </label>
+              <label className="flex items-center gap-1">
+                Prix actuel
+                <input
+                  type="number"
+                  step="0.01"
+                  value={importedChartImage.markPrice ?? ''}
+                  onChange={(e) =>
+                    updateImportedImageScale({ markPrice: Number(e.target.value) })
+                  }
+                  className="w-24 rounded border border-slate-700 bg-slate-900 px-1 py-0.5 text-[11px] text-slate-100"
+                />
+              </label>
+              <span className="text-slate-500">
+                Recopiez l’axe de l’image, puis Long / Short à gauche.
+              </span>
+            </div>
+          </>
+        )}
+        <div
+          ref={chartHostRef}
+          className={`absolute inset-0 z-0 ${feedIsImage ? 'pointer-events-none opacity-0' : ''}`}
+        />
         <canvas
           ref={overlayRef}
           className="pointer-events-none absolute inset-0 z-[2]"

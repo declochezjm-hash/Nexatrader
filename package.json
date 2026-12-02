@@ -28,7 +28,8 @@
     "test:wgf-all": "npm run test:wgf && npm run test:wgf-daily && npm run test:wgf-eod && npm run test:wgf-profit && npm run test:wgf-compliance && npm run test:wgf-enforcement && npm run test:wgf-whatif && npm run test:wgf-readiness && npm run test:wgf-audit && npm run test:wgf-odp && npm run test:wgf-export",
     "test:onboarding": "node scripts/test-onboarding-profiles.mjs",
     "test:sqlite-migrations": "node scripts/test-sqlite-migrations.mjs",
-    "test:all": "npm run test:wgf-all && npm run test:innovation && npm run test:pretrade && npm run test:onboarding && npm run test:sqlite-migrations",
+    "test:candle-import": "node scripts/test-candle-import.mjs",
+    "test:all": "npm run test:wgf-all && npm run test:innovation && npm run test:pretrade && npm run test:onboarding && npm run test:sqlite-migrations && npm run test:candle-import",
     "test:e2e": "node scripts/test-e2e-smoke.mjs",
     "start": "cross-env NODE_ENV=production electron .",
     "postinstall": "electron-builder install-app-deps"
@@ -66,8 +67,7 @@
       "electron/**/*",
       "src/**/*",
       "package.json",
-      "!**/*.map",
-      "!**/node_modules/**/*"
+      "!**/*.map"
     ],
     "asarUnpack": [
       "**/node_modules/better-sqlite3/**/*"

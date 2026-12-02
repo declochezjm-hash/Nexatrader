@@ -13,6 +13,7 @@ const DEFAULT_SETTINGS = {
   auto_pilot: 0,
   paper_trading: 1,
   wgf_enforcement_mode: null,
+  chart_colors: null,
 };
 
 export function getDb() {

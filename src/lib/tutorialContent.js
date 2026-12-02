@@ -26,8 +26,8 @@ export const TUTORIAL_STEPS = [
     accent: 'sky',
     tags: ['UI', 'Productivité'],
     body: [
-      'Gauche : tracés persistés (tendance, horizontal, rectangle) — sélection pour éditer / Suppr.',
-      'Centre : graphique Lightweight Charts, pause direct, import CSV, lignes SL & BE draggables.',
+      'Gauche : tracés + Position Long / Short (zones vert/rouge, R:R, montants) — sur image importée (réglez Haut/Bas) et sur courbe live.',
+      'Centre : graphique Lightweight Charts — couleurs bougies/mèches dans Paramètres → Graphique, pause direct, import CSV / image, Long/Short, export PNG.',
       'Droite : PropGuard Ultra — jauges WGF, readiness /100, what-if, replay compliance, Twin trade context.',
       'Bas : journal Trades | Audit WGF (exports CSV/PDF dossier) | replay session bougies.',
       'Coach IA (flottant) : contexte marché + slash commands — masqué en mode Focus.',
@@ -279,7 +279,7 @@ export const PARAMETRES_A_COMPLETER = [
     id: 'market',
     title: 'Données marché & calendrier',
     done: (ctx) => ctx.marketOk,
-    help: 'Manuel (import CSV), démo Twelve Data, ou live Finnhub / Twelve Data (clé gratuite).',
+    help: 'Manuel (import CSV, TXT ou JSON), démo Twelve Data, ou live Finnhub / Twelve Data (clé gratuite).',
   },
   {
     id: 'gemini',
